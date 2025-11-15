@@ -1,10 +1,10 @@
 {
-  "selectedDevice": "Line In (High Definition Audio Device)",
+  "selectedDevice": "Microphone (Realtek(R) Audio)",
   "ffmpeg": [
     "-f",
     "dshow",
     "-i",
-    "audio=Line In (High Definition Audio Device)",
+    "audio=Microphone (Realtek(R) Audio)",
     "-c:a",
     "aac",
     "-b:a",

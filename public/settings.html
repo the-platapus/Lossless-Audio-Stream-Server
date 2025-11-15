@@ -114,41 +114,72 @@
 
   </div>
 
+  <script src="/socket.io/socket.io.js"></script>
   <script type="text/javascript">
-    // Old-school XHR for devices (instead of fetch)
-    function loadDevices() {
-      var xhr = new XMLHttpRequest();
-      xhr.open("GET", "/devices", true);
-      xhr.onreadystatechange = function () {
-        if (xhr.readyState === 4 && xhr.status === 200) {
-          try {
-            var data = JSON.parse(xhr.responseText);
-            var select = document.getElementById("deviceDropdown");
-            for (var i = 0; i < data.devices.length; i++) {
-              var dev = data.devices[i];
-              var option = document.createElement("option");
-              option.value = dev;
-              option.text = dev;
-              if (dev === data.selected) option.selected = true;
-              select.appendChild(option);
-            }
-          } catch (e) { }
-        }
-      };
-      xhr.send();
-    }
+    const socket = io();
 
-    // Old-school XHR for FFmpeg args
-    function loadArgs() {
-      var xhr = new XMLHttpRequest();
-      xhr.open("GET", "/ffmpeg-args", true);
-      xhr.onreadystatechange = function () {
-        if (xhr.readyState === 4 && xhr.status === 200) {
-          document.getElementById("ffmpegArgsBox").value = xhr.responseText;
-        }
-      };
-      xhr.send();
-    }
+    socket.on('connect', () => {
+      console.log('Connected to server');
+      socket.emit('get-devices');
+      socket.emit('get-ffmpeg-args');
+    });
+
+    socket.on('devices', (data) => {
+      var select = document.getElementById("deviceDropdown");
+      select.innerHTML = ''; // Clear existing options
+      for (var i = 0; i < data.devices.length; i++) {
+        var dev = data.devices[i];
+        var option = document.createElement("option");
+        option.value = dev;
+        option.text = dev;
+        if (dev === data.selected) option.selected = true;
+        select.appendChild(option);
+      }
+    });
+
+    socket.on('ffmpeg-args', (data) => {
+      document.getElementById("ffmpegArgsBox").value = data;
+    });
+
+    socket.on('device-set', (data) => {
+      if (data.success) {
+        alert('Device set successfully!');
+        socket.emit('get-devices'); // Refresh devices
+      }
+    });
+
+    socket.on('ffmpeg-set', (data) => {
+      if (data.success) {
+        alert('FFmpeg args updated successfully!');
+        socket.emit('get-ffmpeg-args'); // Refresh args
+      }
+    });
+
+    socket.on('config-reset', (data) => {
+      if (data.success) {
+        alert('Configuration reset successfully!');
+        socket.emit('get-devices');
+        socket.emit('get-ffmpeg-args');
+      }
+    });
+
+    socket.on('error', (msg) => {
+      alert('Error: ' + msg);
+    });
+
+    // Handle device form submission
+    document.querySelector('form[action="/set-device"]').onsubmit = function (e) {
+      e.preventDefault();
+      var device = document.getElementById("deviceDropdown").value;
+      socket.emit('set-device', { device: device });
+    };
+
+    // Handle FFmpeg form submission
+    document.querySelector('form[action="/set-ffmpeg-raw"]').onsubmit = function (e) {
+      e.preventDefault();
+      var args = document.getElementById("ffmpegArgsBox").value;
+      socket.emit('set-ffmpeg', { args: args });
+    };
 
     // Handle reset confirmation
     document.getElementById("resetConfigForm").onsubmit = function (e) {
@@ -156,12 +187,15 @@
       if (!ok) {
         e.preventDefault();
         return false;
+      } else {
+        e.preventDefault();
+        socket.emit('reset-config');
       }
     };
 
-    // Load data on page open
-    loadDevices();
-    loadArgs();
+    socket.on('disconnect', () => {
+      console.log('Disconnected from server');
+    });
   </script>
 </body>
 </html>
