@@ -5,12 +5,8 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { createServer } = require('http');
-const { Server } = require('socket.io');
 
 const app = express();
-const server = createServer(app);
-const io = new Server(server);
 const PORT = 6160;
 
 const isPkg = typeof process.pkg !== 'undefined';
@@ -181,102 +177,8 @@ app.post("/reset-config", (res) => {
     }
 });
 
-// Socket.IO event handlers
-io.on('connection', (socket) => {
-    log(`🔗 Client connected: ${socket.id}`);
-
-    socket.on('get-devices', async () => {
-        const config = loadConfig();
-        try {
-            const devices = await listAudioDevices();
-            socket.emit('devices', { devices, selected: config.selectedDevice });
-        } catch (err) {
-            socket.emit('error', 'Device listing failed.');
-        }
-    });
-
-    socket.on('set-device', (data) => {
-        const config = loadConfig();
-        config.selectedDevice = data.device;
-        config.ffmpeg = config.ffmpeg.map(arg =>
-            arg.startsWith("audio=") ? `audio=${data.device}` : arg
-        );
-        saveConfig(config);
-        log(`🎙️ Device updated to: ${data.device}`);
-        socket.emit('device-set', { success: true });
-    });
-
-    socket.on('get-ffmpeg-args', () => {
-        const config = loadConfig();
-        const userArgs = config.ffmpeg.slice(4); // Skip: -f dshow -i audio=...
-        socket.emit('ffmpeg-args', userArgs.join(" "));
-    });
-
-    socket.on('set-ffmpeg', (data) => {
-        const config = loadConfig();
-        const newArgs = data.args.trim().split(/\s+/);
-        const inputArg = `audio=${config.selectedDevice || 'default'}`;
-
-        const driver = os.platform() === "win32" ? "dshow"
-                     : os.platform() === "darwin"||"linux" ? "avfoundation"
-                     : "pulse";
-
-        config.ffmpeg = ["-f", driver, "-i", inputArg, ...newArgs];
-        saveConfig(config);
-        log(`⚙️ FFmpeg args updated: ${config.ffmpeg.join(' ')}`);
-        socket.emit('ffmpeg-set', { success: true });
-    });
-
-    socket.on('reset-config', () => {
-        try {
-            if (fs.existsSync(CONFIG_PATH)) {
-                fs.unlinkSync(CONFIG_PATH);
-                log("🗑️ config.json deleted.");
-            }
-            // Recreate with default values
-            fs.writeFileSync(CONFIG_PATH, JSON.stringify({
-                selectedDevice: null,
-                ffmpeg: [
-                    "-f", "dshow",
-                    "-i", "audio=default",
-                    "-c:a", "aac",
-                    "-b:a", "320k",
-                    "-fflags", "+bitexact",
-                    "-f", "adts",
-                    "pipe:1"
-                ]
-            }, null, 2));
-            log("📝 config.json recreated with default values.");
-            socket.emit('config-reset', { success: true });
-        } catch (error) {
-            log(`❗ Failed to reset configuration: ${error.message}`);
-            socket.emit('error', 'Failed to reset configuration.');
-        }
-    });
-
-    socket.on('get-logs', () => {
-        socket.emit('logs', logs.join("\n"));
-    });
-
-    socket.on('disconnect', () => {
-        log(`🔌 Client disconnected: ${socket.id}`);
-    });
-});
-
-// Emit log updates to all clients
-function emitLogUpdate() {
-    io.emit('log-update', logs.join("\n"));
-}
-
-// Override log function to emit updates
-const originalLog = log;
-log = function(msg) {
-    originalLog(msg);
-    emitLogUpdate();
-};
-
 // Server
-server.listen(PORT, () => {
+app.listen(PORT, () => {
     const ip = Object.values(os.networkInterfaces()).flat().find(x => x.family === 'IPv4' && !x.internal)?.address;
     log(`✅ Server running at: http://${ip}:${PORT}, press Q to stop server.`);
 });

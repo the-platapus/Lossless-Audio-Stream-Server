@@ -86,26 +86,24 @@
         <pre id="logBox">Loading logs...</pre>
     </div>
 
-    <script src="/socket.io/socket.io.js"></script>
     <script type="text/javascript">
-        const socket = io();
+        function fetchLogs() {
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", "/logs", true);
+            xhr.onreadystatechange = function () {
+                if (xhr.readyState === 4) {
+                    if (xhr.status === 200) {
+                        document.getElementById("logBox").textContent = xhr.responseText;
+                    } else {
+                        document.getElementById("logBox").textContent = "Error loading logs";
+                    }
+                }
+            };
+            xhr.send();
+        }
 
-        socket.on('connect', () => {
-            console.log('Connected to server');
-            socket.emit('get-logs');
-        });
-
-        socket.on('logs', (data) => {
-            document.getElementById("logBox").textContent = data;
-        });
-
-        socket.on('log-update', (data) => {
-            document.getElementById("logBox").textContent = data;
-        });
-
-        socket.on('disconnect', () => {
-            console.log('Disconnected from server');
-        });
+        fetchLogs();
+        setInterval(fetchLogs, 2000);
     </script>
 </body>
 </html>
