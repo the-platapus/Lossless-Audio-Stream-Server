@@ -80,13 +80,21 @@
         <!-- Buttons -->
         <p>
             <a href="/settings.html" class="button">Audio Settings</a>
+            <a href="/sync.html" class="button" id="syncLink">Synced Mode</a>
         </p>
+        <p class="hint" id="syncHint" style="font-size:12px; color:#666;">Synced Mode plays lossless and in step across all your devices.</p>
 
         <h3>Debug Logs</h3>
         <pre id="logBox">Loading logs...</pre>
     </div>
 
     <script type="text/javascript">
+        // Synced Mode needs Web Audio and WebSockets (iOS 6+, Chrome on Android).
+        if (!(window.AudioContext || window.webkitAudioContext) || !window.WebSocket) {
+            document.getElementById("syncLink").style.display = "none";
+            document.getElementById("syncHint").style.display = "none";
+        }
+
         function fetchLogs() {
             var xhr = new XMLHttpRequest();
             xhr.open("GET", "/logs", true);

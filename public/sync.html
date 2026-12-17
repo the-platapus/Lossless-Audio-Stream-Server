@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Synced Stream</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <style>
+        body {
+            margin: 0;
+            font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+            background: #efefef;
+            color: #333;
+            -webkit-text-size-adjust: 100%;
+        }
+
+        /* iOS 6 style header bar */
+        .header {
+            background: -webkit-gradient(linear, left top, left bottom,
+                from(#f9f9f9), to(#c7ccd1));
+            background: linear-gradient(#f9f9f9, #c7ccd1);
+            border-bottom: 1px solid #888;
+            padding: 10px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 18px;
+            color: #333;
+            text-shadow: 0 1px 0 #fff;
+        }
+
+        .container {
+            padding: 12px 15px;
+        }
+
+        p {
+            margin: 8px 0;
+        }
+
+        /* iOS 6 glossy button */
+        .button {
+            display: inline-block;
+            padding: 6px 14px;
+            margin: 4px 0;
+            background: -webkit-gradient(linear, left top, left bottom,
+                from(#ffffff), to(#d0d0d0));
+            background: linear-gradient(#ffffff, #d0d0d0);
+            border: 1px solid #999;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 14px;
+            color: #333;
+            text-shadow: 0 1px 0 #fff;
+            -webkit-box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0, 0, 0, 0.2);
+            box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0, 0, 0, 0.2);
+            text-decoration: none;
+            -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+        }
+
+        .button:active {
+            background: -webkit-gradient(linear, left top, left bottom,
+                from(#d0d0d0), to(#ffffff));
+            background: linear-gradient(#d0d0d0, #ffffff);
+        }
+
+        .big {
+            display: block;
+            text-align: center;
+            padding: 12px;
+            font-size: 18px;
+        }
+
+        /* Grouped table, iOS 6 settings style */
+        .group {
+            background: #fff;
+            border: 1px solid #aaa;
+            border-radius: 8px;
+            margin: 10px 0;
+            -webkit-box-shadow: 0 1px 0 #fff;
+            box-shadow: 0 1px 0 #fff;
+        }
+
+        .row {
+            padding: 9px 10px;
+            border-top: 1px solid #ddd;
+            font-size: 14px;
+            overflow: hidden;
+        }
+
+        .row:first-child {
+            border-top: 0;
+        }
+
+        .label {
+            float: left;
+            font-weight: bold;
+            width: 70px;
+        }
+
+        .value {
+            display: block;
+            margin-left: 75px;
+            color: #385487;
+        }
+
+        .trim {
+            text-align: center;
+        }
+
+        .trim .button {
+            min-width: 30px;
+            text-align: center;
+        }
+
+        #trimVal {
+            display: inline-block;
+            width: 70px;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: #666;
+        }
+
+        h3 {
+            font-size: 15px;
+            margin: 14px 0 4px;
+            text-shadow: 0 1px 0 #fff;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header">Synced Stream</div>
+    <div class="container">
+        <div id="unsupported" style="display:none">
+            <p>This browser can't do synced playback (it needs Web Audio and WebSockets: iOS 6 or newer, or Chrome on Android).</p>
+            <p><a href="/" class="button">Use the normal stream</a></p>
+        </div>
+
+        <div id="player">
+            <p class="hint">Plays in step with every other device on this page. Keep the page open and the screen on. On an iPhone, turn silent mode off.</p>
+            <p><a href="#" id="startBtn" class="button big">Start</a></p>
+
+            <div class="group">
+                <div class="row"><span class="label">Status</span><span class="value" id="status">Tap Start</span></div>
+                <div class="row"><span class="label">Clock</span><span class="value" id="clockStat">–</span></div>
+                <div class="row"><span class="label">Sync</span><span class="value" id="syncStat">–</span></div>
+                <div class="row"><span class="label">Output</span><span class="value" id="outStat">–</span></div>
+                <div class="row"><span class="label">Restarts</span><span class="value" id="restartStat">0</span></div>
+            </div>
+
+            <h3>Latency trim</h3>
+            <p class="trim">
+                <a href="#" class="button" data-trim="-10">&minus;10</a>
+                <a href="#" class="button" data-trim="-1">&minus;1</a>
+                <span id="trimVal">0 ms</span>
+                <a href="#" class="button" data-trim="1">+1</a>
+                <a href="#" class="button" data-trim="10">+10</a>
+            </p>
+            <p class="hint">Raise it if this device sounds late next to the others, lower it if early. It's saved on this device.</p>
+
+            <p><a href="#" id="clickBtn" class="button">Click test: off</a></p>
+            <p class="hint">Click test mutes the music and ticks once a second on every device at the same moment. Set the trim until the ticks land together.</p>
+
+            <p><a href="/" class="button">Normal stream</a></p>
+        </div>
+    </div>
+
+    <script type="text/javascript" src="sync-client.js"></script>
+</body>
+</html>

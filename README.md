@@ -12,7 +12,7 @@ A tiny FFmpeg + Node.js server for your LAN, built to play on hardware as old as
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-required-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org)
 [![Capture: Windows](https://img.shields.io/badge/capture-Windows%20·%20DirectShow-0078d4)](#requirements)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Settings](#settings-and-configjson) · [Known issues](#known-issues)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Synced mode](#synced-mode) · [Settings](#settings-and-configjson) · [Known issues](#known-issues)
 
 </div>
 
@@ -41,6 +41,80 @@ flowchart LR
 ```
 
 When a device opens `/stream`, the server starts FFmpeg with the flags in `config.json` and pipes its output straight into the response as `audio/aac`. When the device disconnects, that FFmpeg is stopped.
+
+## Synced mode
+
+Open **Synced Mode** from the player page (`/sync.html`) and tap **Start**. Every device on that page plays the same moment at the same time, in lossless 16-bit PCM. It's built for old hardware first: the page is plain ES5, written for Safari on an iPod touch 4G.
+
+```mermaid
+flowchart LR
+    input["Line in / mic"] --> ffmpeg["One FFmpeg<br/>16-bit PCM"]
+    ffmpeg --> hub["sync.js<br/>timestamps each chunk"]
+    hub -- "WebSocket /sync" --> a["iPod touch 4G"]
+    hub -- "WebSocket /sync" --> b["Old Android"]
+    hub -- "WebSocket /sync" --> c["Any browser"]
+```
+
+How it stays in step:
+
+1. **One capture, one timeline.** All synced listeners share a single FFmpeg. The server cuts its output into chunks of 4096 frames (about 93 ms) and stamps each one with when it should be heard, on the server's clock: capture time plus the playout delay (1 s by default).
+2. **Clock sync.** Each page pings the server about once a second and works out the offset between the two clocks the way NTP does, trusting the fastest round trips.
+3. **Scheduled playback.** Chunks are queued as Web Audio buffers about a second ahead, at the exact time on the device's audio clock. Old iOS pauses JavaScript while you scroll; queued audio keeps playing.
+4. **Drift correction.** Clocks drift apart slowly, so the page resamples up to 0.1% faster or slower to stay on time, which you can't hear. When no correction is needed and the sample rates match, samples go through untouched. If a device falls more than 60 ms out (after a Wi-Fi stall, say), it restarts at the right spot.
+
+The server also follows the capture card's clock, which drifts against the computer's, so long sessions don't slowly run out of buffer.
+
+### Devices
+
+| Device | Synced mode |
+|---|---|
+| iPod touch 4G, iOS 6 and newer (Safari) | Yes. Set the latency trim once. |
+| iOS 5 and older | No Web Audio. Use the normal stream. |
+| Chrome on Android 4.x and newer | Yes. Set the latency trim once; old Android adds a lot of output delay. |
+| Android stock browser (4.3 and older), Symbian | No. Use the normal stream. |
+| Current Chrome, Firefox, Edge | Yes. Output delay is measured automatically. |
+
+The old-device rows follow from what those browsers support, and the old-device code path was tested in desktop Chrome with `legacy=1`. They haven't been tried on the real hardware yet.
+
+### Latency trim
+
+Old browsers can't tell how long audio takes to leave the speaker, so each device has a **latency trim**, saved on that device. Turn on **Click test**: every device ticks once a second at the same moment. Raise the trim on a device that ticks late, lower it on one that ticks early, until the ticks land together. Steps of 5 ms or more realign at once.
+
+### Settings
+
+Synced mode listens to the same input as `/stream`. These optional keys go in `config.json`:
+
+```json
+"sync": {
+  "rate": 44100,
+  "delayMs": 1000,
+  "chunkFrames": 4096,
+  "input": ["-f", "pulse", "-i", "default"]
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `rate` | `44100` | Sample rate of the PCM sent to listeners. About 1.4 Mbps per listener at 44.1 kHz. |
+| `delayMs` | `1000` | Playout delay. Raise it if old devices on weak Wi-Fi keep restarting. |
+| `chunkFrames` | `4096` | Frames per chunk. |
+| `input` | the input part of `ffmpeg` | FFmpeg input flags for synced mode only. On Linux, use `["-f", "pulse", "-i", "default"]`. |
+
+<details>
+<summary>Debug options</summary>
+
+Add these to the `/sync.html` address to test the sync from one machine:
+
+| Option | Does |
+|---|---|
+| `solo=L` or `solo=R` | Play only one channel. Two tabs, one per channel, can be recorded and compared. |
+| `skew=<ms>` | Shift this page's clock. |
+| `drift=<ppm>` | Make this page's clock run fast or slow. |
+| `legacy=1` | Ignore modern timing APIs and take the same path as an old iPod. |
+
+In the browser console, `syncDebug()` returns the current error, speed correction, clock offset and restart count.
+
+</details>
 
 ## Requirements
 
@@ -114,6 +188,8 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 | `/` | GET | The player (`public/index.html`) |
 | `/settings.html` | GET | Audio settings |
 | `/stream` | GET | The live AAC stream, one FFmpeg per listener |
+| `/sync.html` | GET | The synced player |
+| `/sync` | WebSocket | Timestamped PCM chunks and clock pings for synced mode |
 | `/devices` | GET | DirectShow audio inputs and the selected one, as JSON |
 | `/set-device` | POST | Saves `device` as the input |
 | `/set-ffmpeg` | POST | Saves `args` as the FFmpeg output flags |
@@ -128,6 +204,8 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 - **Slight audio artifacts on pre-2011 Apple devices**, due to pushing those damn things to their limits.
 - **The FFmpeg Arguments box in Settings doesn't save.** The form posts to `/set-ffmpeg-raw`, but the server listens on `/set-ffmpeg`. Edit `config.json` instead.
 - **Debug logs, the arguments box and Reset Config fail.** The `/logs`, `/ffmpeg-args` and `/reset-config` handlers are written as `(res)` instead of `(req, res)`. To reset, stop the server, delete `config.json` and start it again.
+- **Synced mode stops when an iPhone or iPod locks.** iOS suspends Web Audio when the screen turns off, so keep the screen on. iPhones also mute Web Audio in silent mode. The normal stream keeps playing in both cases.
+- **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
 - **Capture only works on Windows for now.** Devices are listed through DirectShow. On any other system `/set-ffmpeg` picks `avfoundation` (macOS only), because `os.platform() === "darwin"||"linux"` is always true.
 
 ## Building the executables
@@ -143,7 +221,9 @@ This runs [pkg](https://github.com/vercel/pkg) for Windows, Linux and macOS (Nod
 | Path | What it is |
 |---|---|
 | `server.js` | The server: FFmpeg, the stream, settings and log routes |
+| `sync.js` | Synced mode: shared capture, timestamps, WebSocket and clock pings |
 | `public/index.html` | The player page, iOS 6 style |
+| `public/sync.html`, `public/sync-client.js` | The synced player (ES5, for old browsers) |
 | `public/settings.html` | Input device, FFmpeg arguments, reset |
 | `config.json` | Your input and FFmpeg flags |
 | `START_SERVER.bat`, `start_server.sh` | Start the server with a double-click or from a shell |

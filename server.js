@@ -5,6 +5,7 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
+const { SyncHub } = require('./sync');
 
 const app = express();
 const PORT = 6160;
@@ -31,7 +32,7 @@ if (!fs.existsSync(CONFIG_PATH)) {
     }, null, 2));
 }
 
-app.use(express.static("public"));
+app.use(express.static(path.join(__dirname, "public")));
 app.use(express.urlencoded({ extended: true }));
 
 // Logging helper
@@ -178,10 +179,15 @@ app.post("/reset-config", (res) => {
 });
 
 // Server
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
     const ip = Object.values(os.networkInterfaces()).flat().find(x => x.family === 'IPv4' && !x.internal)?.address;
     log(`✅ Server running at: http://${ip}:${PORT}, press Q to stop server.`);
 });
+
+// Synced mode: shared capture and clock sync over WebSocket at /sync
+const syncHub = new SyncHub({ loadConfig, log });
+syncHub.attach(server);
+process.on('exit', () => syncHub.stopCapture());
 
 // Graceful shutdown
 readline.emitKeypressEvents(process.stdin);
