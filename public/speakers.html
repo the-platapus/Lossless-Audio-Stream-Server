@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Speakers</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <style>
+        body {
+            margin: 0;
+            font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+            background: #efefef;
+            color: #333;
+            -webkit-text-size-adjust: 100%;
+        }
+
+        /* iOS 6 style header bar */
+        .header {
+            background: -webkit-gradient(linear, left top, left bottom,
+                from(#f9f9f9), to(#c7ccd1));
+            background: linear-gradient(#f9f9f9, #c7ccd1);
+            border-bottom: 1px solid #888;
+            padding: 10px;
+            text-align: center;
+            font-weight: bold;
+            font-size: 18px;
+            color: #333;
+            text-shadow: 0 1px 0 #fff;
+        }
+
+        .container {
+            padding: 12px 15px;
+        }
+
+        p {
+            margin: 8px 0;
+        }
+
+        /* iOS 6 glossy button */
+        .button {
+            display: inline-block;
+            padding: 6px 12px;
+            margin: 3px 0;
+            background: -webkit-gradient(linear, left top, left bottom,
+                from(#ffffff), to(#d0d0d0));
+            background: linear-gradient(#ffffff, #d0d0d0);
+            border: 1px solid #999;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 14px;
+            color: #333;
+            text-shadow: 0 1px 0 #fff;
+            -webkit-box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0, 0, 0, 0.2);
+            box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0, 0, 0, 0.2);
+            text-decoration: none;
+            -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
+        }
+
+        .button:active {
+            background: -webkit-gradient(linear, left top, left bottom,
+                from(#d0d0d0), to(#ffffff));
+            background: linear-gradient(#d0d0d0, #ffffff);
+        }
+
+        /* Blue "on" button, like an iOS 6 done button */
+        .button.on {
+            background: -webkit-gradient(linear, left top, left bottom,
+                from(#7aa5e8), to(#3767c4));
+            background: linear-gradient(#7aa5e8, #3767c4);
+            border-color: #2b4f99;
+            color: #fff;
+            text-shadow: 0 -1px 0 #2b4f99;
+        }
+
+        .small {
+            min-width: 22px;
+            text-align: center;
+            padding: 5px 8px;
+        }
+
+        /* Grouped table, iOS 6 settings style */
+        .group {
+            background: #fff;
+            border: 1px solid #aaa;
+            border-radius: 8px;
+            margin: 10px 0;
+            -webkit-box-shadow: 0 1px 0 #fff;
+            box-shadow: 0 1px 0 #fff;
+        }
+
+        .row {
+            padding: 10px;
+            border-top: 1px solid #ddd;
+            font-size: 14px;
+            overflow: hidden;
+        }
+
+        .row:first-child {
+            border-top: 0;
+        }
+
+        .name {
+            font-weight: bold;
+            font-size: 16px;
+        }
+
+        .kind {
+            font-size: 12px;
+            color: #888;
+        }
+
+        .play {
+            float: right;
+            margin-left: 8px;
+        }
+
+        .status {
+            display: block;
+            margin-top: 4px;
+            color: #385487;
+        }
+
+        .status.bad {
+            color: #b0281a;
+        }
+
+        .controls {
+            margin-top: 6px;
+        }
+
+        .controls span.lbl {
+            display: inline-block;
+            width: 52px;
+            font-size: 13px;
+            color: #666;
+        }
+
+        .controls span.val {
+            display: inline-block;
+            width: 58px;
+            text-align: center;
+            font-weight: bold;
+        }
+
+        .hint {
+            font-size: 12px;
+            color: #666;
+        }
+
+        .empty {
+            padding: 14px 10px;
+            color: #888;
+            text-align: center;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="header">Speakers</div>
+    <div class="container">
+        <p class="hint">Play the synced stream on Google Cast speakers, groups and stereo pairs. They stay in step with Synced Mode on your other devices.</p>
+
+        <div class="group" id="list">
+            <div class="empty">Looking for speakers…</div>
+        </div>
+
+        <p>
+            <a href="#" class="button" id="scanBtn">Search again</a>
+            <a href="#" class="button" id="clickBtn">Click test: off</a>
+        </p>
+        <p class="hint">Click test ticks once a second on the playing speakers, at the same moments as Click test in Synced Mode. Open Synced Mode on a phone next to a speaker, turn both on, and set the speaker's trim until the ticks land together: raise it if the speaker is late, lower it if early. Trims are saved on the server.</p>
+        <p class="hint" id="note"></p>
+
+        <p><a href="/" class="button">Back</a></p>
+    </div>
+
+    <script type="text/javascript">
+        (function () {
+            var lastJson = '';
+            var busy = false;
+            var clickOn = false;
+
+            function $(id) { return document.getElementById(id); }
+
+            function esc(s) {
+                return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            }
+
+            function request(method, url, params, done) {
+                var xhr = new XMLHttpRequest();
+                var body = null;
+                if (params) {
+                    var parts = [];
+                    for (var k in params) {
+                        if (params.hasOwnProperty(k)) parts.push(encodeURIComponent(k) + '=' + encodeURIComponent(params[k]));
+                    }
+                    body = parts.join('&');
+                }
+                xhr.open(method, url, true);
+                if (body !== null) xhr.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
+                xhr.onreadystatechange = function () {
+                    if (xhr.readyState !== 4) return;
+                    var data = null;
+                    try { data = JSON.parse(xhr.responseText); } catch (e) { data = null; }
+                    if (xhr.status !== 200 && data && data.message) $('note').innerHTML = esc(data.message);
+                    if (done) done(xhr.status, data, xhr.responseText);
+                };
+                xhr.send(body);
+            }
+
+            function render(data) {
+                var devs = data.devices || [];
+                clickOn = !!data.clickTest;
+                $('clickBtn').innerHTML = 'Click test: ' + (clickOn ? 'on' : 'off');
+                $('clickBtn').className = 'button' + (clickOn ? ' on' : '');
+                $('scanBtn').innerHTML = data.scanning ? 'Searching…' : 'Search again';
+                if (!devs.length) {
+                    $('list').innerHTML = '<div class="empty">' + (data.scanning ? 'Looking for speakers…' :
+                        'No speakers found. They need to be on the same network as this server.') + '</div>';
+                    return;
+                }
+                var html = '';
+                for (var i = 0; i < devs.length; i++) {
+                    var d = devs[i];
+                    var id = esc(d.id);
+                    html += '<div class="row">';
+                    html += '<a href="#" class="button play' + (d.playing ? ' on' : '') + '" data-act="' + (d.playing ? 'stop' : 'play') + '" data-id="' + id + '">' + (d.playing ? 'Stop' : 'Play') + '</a>';
+                    html += '<span class="name">' + esc(d.name) + '</span> ';
+                    html += '<span class="kind">' + esc(d.group ? 'group or stereo pair' : (d.model || '')) + '</span>';
+                    if (d.playing) {
+                        var bad = d.state === 'retrying' || d.state === 'error';
+                        html += '<span class="status' + (bad ? ' bad' : '') + '">' + esc(d.message || '') + '</span>';
+                        html += '<div class="controls"><span class="lbl">Volume</span>' +
+                            '<a href="#" class="button small" data-act="vol" data-step="-0.05" data-id="' + id + '">&minus;</a>' +
+                            '<span class="val">' + (typeof d.volume === 'number' ? Math.round(d.volume * 100) + '%' : '–') + '</span>' +
+                            '<a href="#" class="button small" data-act="vol" data-step="0.05" data-id="' + id + '">+</a></div>';
+                    }
+                    html += '<div class="controls"><span class="lbl">Trim</span>' +
+                        '<a href="#" class="button small" data-act="trim" data-step="-10" data-id="' + id + '">&minus;10</a> ' +
+                        '<a href="#" class="button small" data-act="trim" data-step="-1" data-id="' + id + '">&minus;1</a>' +
+                        '<span class="val">' + (d.trimMs > 0 ? '+' : '') + d.trimMs + ' ms</span>' +
+                        '<a href="#" class="button small" data-act="trim" data-step="1" data-id="' + id + '">+1</a> ' +
+                        '<a href="#" class="button small" data-act="trim" data-step="10" data-id="' + id + '">+10</a></div>';
+                    html += '</div>';
+                }
+                $('list').innerHTML = html;
+            }
+
+            function refresh() {
+                if (busy) return;
+                request('GET', '/cast/devices', null, function (status, data, text) {
+                    if (status !== 200 || !data) return;
+                    if (text === lastJson) return;
+                    lastJson = text;
+                    render(data);
+                });
+            }
+
+            function findDevice(id) {
+                var data = null;
+                try { data = JSON.parse(lastJson); } catch (e) { return null; }
+                var devs = (data && data.devices) || [];
+                for (var i = 0; i < devs.length; i++) if (devs[i].id === id) return devs[i];
+                return null;
+            }
+
+            function act(el) {
+                var what = el.getAttribute('data-act');
+                var id = el.getAttribute('data-id');
+                var d = findDevice(id);
+                var after = function () { busy = false; lastJson = ''; refresh(); };
+                $('note').innerHTML = '';
+                busy = true;
+                if (what === 'play') {
+                    el.innerHTML = '…';
+                    request('POST', '/cast/play', { id: id }, after);
+                } else if (what === 'stop') {
+                    request('POST', '/cast/stop', { id: id }, after);
+                } else if (what === 'trim' && d) {
+                    request('POST', '/cast/trim', { id: id, ms: d.trimMs + Number(el.getAttribute('data-step')) }, after);
+                } else if (what === 'vol' && d && typeof d.volume === 'number') {
+                    var level = Math.round((d.volume + Number(el.getAttribute('data-step'))) * 100) / 100;
+                    request('POST', '/cast/volume', { id: id, level: Math.max(0, Math.min(1, level)) }, after);
+                } else {
+                    busy = false;
+                }
+            }
+
+            // One handler for every button, including ones added later.
+            $('list').onclick = function (ev) {
+                ev = ev || window.event;
+                var el = ev.target || ev.srcElement;
+                while (el && el !== this && !el.getAttribute('data-act')) el = el.parentNode;
+                if (!el || el === this) return;
+                if (ev.preventDefault) ev.preventDefault();
+                act(el);
+                return false;
+            };
+
+            $('scanBtn').onclick = function () {
+                $('scanBtn').innerHTML = 'Searching…';
+                busy = true;
+                request('POST', '/cast/scan', null, function () { busy = false; lastJson = ''; refresh(); });
+                return false;
+            };
+
+            $('clickBtn').onclick = function () {
+                busy = true;
+                request('POST', '/cast/clicks', { on: clickOn ? 0 : 1 }, function () { busy = false; lastJson = ''; refresh(); });
+                return false;
+            };
+
+            refresh();
+            setInterval(refresh, 1500);
+        })();
+    </script>
+</body>
+</html>

@@ -6,6 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
 const { SyncHub } = require('./sync');
+const { CastManager } = require('./cast');
 
 const app = express();
 const PORT = 6160;
@@ -188,6 +189,10 @@ const server = app.listen(PORT, () => {
 const syncHub = new SyncHub({ loadConfig, log });
 syncHub.attach(server);
 process.on('exit', () => syncHub.stopCapture());
+
+// Google Cast speakers fed from the synced stream (Speakers page)
+const castManager = new CastManager({ hub: syncHub, loadConfig, saveConfig, log });
+castManager.attach(app, server);
 
 // Graceful shutdown
 readline.emitKeypressEvents(process.stdin);

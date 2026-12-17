@@ -12,7 +12,7 @@ A tiny FFmpeg + Node.js server for your LAN, built to play on hardware as old as
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-required-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org)
 [![Capture: Windows](https://img.shields.io/badge/capture-Windows%20·%20DirectShow-0078d4)](#requirements)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Synced mode](#synced-mode) · [Settings](#settings-and-configjson) · [Known issues](#known-issues)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Synced mode](#synced-mode) · [Cast speakers](#google-cast-speakers) · [Settings](#settings-and-configjson) · [Known issues](#known-issues)
 
 </div>
 
@@ -98,7 +98,7 @@ Synced mode listens to the same input as `/stream`. These optional keys go in `c
 | `rate` | `44100` | Sample rate of the PCM sent to listeners. About 1.4 Mbps per listener at 44.1 kHz. |
 | `delayMs` | `1000` | Playout delay. Raise it if old devices on weak Wi-Fi keep restarting. |
 | `chunkFrames` | `4096` | Frames per chunk. |
-| `input` | the input part of `ffmpeg` | FFmpeg input flags for synced mode only. On Linux, use `["-f", "pulse", "-i", "default"]`. |
+| `input` | the input part of `ffmpeg` | FFmpeg input flags for synced mode only. On Linux, use `["-f", "pulse", "-i", "default"]`, or `"@DEFAULT_MONITOR@"` in place of `"default"` to send whatever the PC is playing. |
 
 <details>
 <summary>Debug options</summary>
@@ -115,6 +115,47 @@ Add these to the `/sync.html` address to test the sync from one machine:
 In the browser console, `syncDebug()` returns the current error, speed correction, clock offset and restart count.
 
 </details>
+
+## Google Cast speakers
+
+Open **Speakers** from the player page (`/speakers.html`). It lists the Google Cast speakers, groups and stereo pairs on your network. Tap **Play** on one and it joins Synced Mode, in step with the browsers. There's nothing to install on the speaker and no Google developer registration.
+
+```mermaid
+flowchart LR
+    hub["sync.js<br/>timestamped chunks"] --> cast["cast.js<br/>picks what each frame carries"]
+    cast -- "endless WAV over HTTP" --> home["Google Home / Nest<br/>built-in player"]
+    home -. "how far in it is, about once a second" .-> cast
+```
+
+How it lines up a speaker you can't run code on:
+
+1. **The speaker's own player.** The server starts the speaker's built-in media player and gives it an endless lossless WAV at `/cast/stream/...`. The speaker buffers it however it likes.
+2. **Ask where it is.** About once a second the server asks the speaker how far into that stream it is. From the fastest replies it works out when each frame it sends will actually be heard.
+3. **Fill the frames to fit.** Each frame gets the captured audio that's due at the moment it will be heard. At the start, or after the speaker stalls, the server skips ahead or pads with silence to line up. After that it steers the way the browsers do: it measures how fast the speaker's clock runs and resamples to match, up to 0.1% faster or slower.
+4. **Pairs and groups.** A stereo pair or group plays through its leader, which keeps its members in step with each other.
+
+Speakers don't report their own output delay, so each one has a **trim**, saved on the server. Turn on **Click test** on the Speakers page and in Synced Mode on a phone next to the speaker: both tick on the same moments. Raise the speaker's trim if it ticks late, lower it if early.
+
+Settings go in `config.json`:
+
+```json
+"cast": {
+  "devices": [{ "name": "Kitchen", "ip": "192.168.1.50", "port": 8009 }]
+}
+```
+
+| Key | What it does |
+|---|---|
+| `devices` | Speakers to list even when discovery can't see them, such as when multicast is blocked or the speaker is on another subnet. |
+| `trims` | Written by the Speakers page: each speaker's trim in ms. |
+
+Things to know:
+
+- **Delay.** In sync, a speaker holds about `sync.delayMs` minus the capture delay in its buffer. If a speaker on weak Wi-Fi keeps re-buffering, raise `sync.delayMs`. That delays every listener, browsers included.
+- **Not bit-exact.** Speaker clocks always drift a little, so audio to a speaker is resampled by a few parts per million. Browsers whose clocks match still get untouched samples.
+- **Firewall.** The speaker must be able to reach the server on port 6160, and discovery uses multicast DNS (UDP 5353).
+- **Output only.** Phones can't cast *to* this server: they only cast to devices carrying Google-signed certificates.
+- **Testing so far.** Tested against a simulated speaker on the same machine: its clock ran 150 ppm fast, it buffered 2 s before playing, its replies came with up to 30 ms of random delay, and its download stalled for 1.5 s mid-stream. It lined up within 3 s of starting and of the stall. Once it had learned the speaker's clock speed (about 30 s), it stayed within 2.5 ms of the browsers, and mostly within 1 ms. Real Google Homes haven't been tried yet.
 
 ## Requirements
 
@@ -190,6 +231,14 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 | `/stream` | GET | The live AAC stream, one FFmpeg per listener |
 | `/sync.html` | GET | The synced player |
 | `/sync` | WebSocket | Timestamped PCM chunks and clock pings for synced mode |
+| `/speakers.html` | GET | The Cast speakers page |
+| `/cast/devices` | GET | Cast speakers found, with each one's state, as JSON. Starts a new search if the last one is over 30 s old. |
+| `/cast/scan` | POST | Searches the network for Cast speakers now |
+| `/cast/play`, `/cast/stop` | POST | Start or stop playing on speaker `id` |
+| `/cast/trim` | POST | Sets speaker `id`'s trim to `ms` |
+| `/cast/volume` | POST | Sets playing speaker `id`'s volume to `level` (0 to 1) |
+| `/cast/clicks` | POST | Turns the speakers' click test `on` (1) or off (0) |
+| `/cast/stream/<token>.wav` | GET | The stream a speaker plays; only the speaker is given the token |
 | `/devices` | GET | DirectShow audio inputs and the selected one, as JSON |
 | `/set-device` | POST | Saves `device` as the input |
 | `/set-ffmpeg` | POST | Saves `args` as the FFmpeg output flags |
@@ -206,6 +255,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 - **Debug logs, the arguments box and Reset Config fail.** The `/logs`, `/ffmpeg-args` and `/reset-config` handlers are written as `(res)` instead of `(req, res)`. To reset, stop the server, delete `config.json` and start it again.
 - **Synced mode stops when an iPhone or iPod locks.** iOS suspends Web Audio when the screen turns off, so keep the screen on. iPhones also mute Web Audio in silent mode. The normal stream keeps playing in both cases.
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
+- **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
 - **Capture only works on Windows for now.** Devices are listed through DirectShow. On any other system `/set-ffmpeg` picks `avfoundation` (macOS only), because `os.platform() === "darwin"||"linux"` is always true.
 
 ## Building the executables
@@ -222,8 +272,11 @@ This runs [pkg](https://github.com/vercel/pkg) for Windows, Linux and macOS (Nod
 |---|---|
 | `server.js` | The server: FFmpeg, the stream, settings and log routes |
 | `sync.js` | Synced mode: shared capture, timestamps, WebSocket and clock pings |
+| `cast.js` | Cast speakers: keeps each one in step and serves its stream |
+| `cast-protocol.js` | Google Cast discovery (mDNS) and the Cast v2 connection |
 | `public/index.html` | The player page, iOS 6 style |
 | `public/sync.html`, `public/sync-client.js` | The synced player (ES5, for old browsers) |
+| `public/speakers.html` | The Cast speakers page (ES5) |
 | `public/settings.html` | Input device, FFmpeg arguments, reset |
 | `config.json` | Your input and FFmpeg flags |
 | `START_SERVER.bat`, `start_server.sh` | Start the server with a double-click or from a shell |

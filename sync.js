@@ -74,6 +74,7 @@ class SyncHub {
         this.loadConfig = loadConfig;
         this.log = log;
         this.clients = new Set();
+        this.taps = new Set();      // in-process listeners such as Cast speakers
         this.ffmpeg = null;
         this.settings = null;
         this.epoch = 0;
@@ -115,8 +116,7 @@ class SyncHub {
         socket.on('error', () => this.drop(client));
         this.log(`🔗 Synced listener joined: ${client.addr} (${this.clients.size} listening)`);
 
-        clearTimeout(this.idleTimer);
-        this.idleTimer = null;
+        this.cancelIdleStop();
         if (!this.ffmpeg && !this.startCapture()) {
             this.sendText(client, JSON.stringify({ type: 'error', message: 'No audio input selected.' }));
             this.drop(client, true);
@@ -210,10 +210,43 @@ class SyncHub {
         if (graceful) client.socket.end(); // let queued frames (close, error) go out first
         else client.socket.destroy();
         this.log(`👋 Synced listener left: ${client.addr} (${this.clients.size} listening)`);
-        if (this.clients.size === 0 && this.ffmpeg) {
+        this.idleCheck();
+    }
+
+    // Subscribe in-process: fn({ playAt, seq, epoch, frames, pcm }) gets every chunk,
+    // starting with those still in the future. False if there is no input to capture.
+    addTap(fn) {
+        this.taps.add(fn);
+        this.cancelIdleStop();
+        if (!this.ffmpeg && !this.startCapture()) {
+            this.taps.delete(fn);
+            return false;
+        }
+        const soon = now() + 50;
+        for (const c of this.ring) {
+            if (c.playAt > soon) fn(c);
+        }
+        return true;
+    }
+
+    removeTap(fn) {
+        if (this.taps.delete(fn)) this.idleCheck();
+    }
+
+    get listeners() {
+        return this.clients.size + this.taps.size;
+    }
+
+    cancelIdleStop() {
+        clearTimeout(this.idleTimer);
+        this.idleTimer = null;
+    }
+
+    idleCheck() {
+        if (this.listeners === 0 && this.ffmpeg) {
             clearTimeout(this.idleTimer);
             this.idleTimer = setTimeout(() => {
-                if (this.clients.size === 0) this.stopCapture();
+                if (this.listeners === 0) this.stopCapture();
             }, IDLE_STOP_MS);
         }
     }
@@ -251,9 +284,9 @@ class SyncHub {
             if (this.ffmpeg !== ff) return;
             this.ffmpeg = null;
             this.log(`⏹️ Synced capture ended (code ${code}).`);
-            if (this.clients.size) {
+            if (this.listeners) {
                 setTimeout(() => {
-                    if (this.clients.size && !this.ffmpeg) this.startCapture();
+                    if (this.listeners && !this.ffmpeg) this.startCapture();
                 }, 3000);
             }
         });
@@ -262,8 +295,7 @@ class SyncHub {
     }
 
     stopCapture() {
-        clearTimeout(this.idleTimer);
-        this.idleTimer = null;
+        this.cancelIdleStop();
         if (!this.ffmpeg) return;
         const ff = this.ffmpeg;
         this.ffmpeg = null;
@@ -321,8 +353,9 @@ class SyncHub {
         payload.writeUInt16LE(chunkFrames, 14);
         pcm.copy(payload, HEADER_BYTES);
         const frame = wsFrame(0x2, payload);
+        const chunk = { playAt, seq: k, epoch: this.epoch, frames: chunkFrames, pcm: payload.subarray(HEADER_BYTES), frame };
 
-        this.ring.push({ playAt, frame });
+        this.ring.push(chunk);
         while (this.ring.length && this.ring[0].playAt < arrival) this.ring.shift();
 
         const backlogLimit = rate * CHANNELS * 2 * MAX_BACKLOG_MS / 1000;
@@ -331,7 +364,14 @@ class SyncHub {
             if (c.socket.writableLength > backlogLimit) continue;
             c.socket.write(frame);
         }
+        for (const fn of this.taps) {
+            try {
+                fn(chunk);
+            } catch (err) {
+                this.log(`❗ Synced output failed: ${err.message}`);
+            }
+        }
     }
 }
 
-module.exports = { SyncHub };
+module.exports = { SyncHub, syncSettings };
