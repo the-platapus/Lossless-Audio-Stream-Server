@@ -18,10 +18,7 @@ function alacPackets(file) {
     const data = fs.readFileSync(file);
     return {
         cookie: Buffer.from(hex, 'hex'),
-        packets: probe.packets.map(p => ({
-            data: data.subarray(+p.pos, +p.pos + +p.size),
-            frames: Math.round(+p.duration_time * 44100),
-        })),
+        packets: probe.packets.map(p => ({ data: data.subarray(+p.pos, +p.pos + +p.size) })),
     };
 }
 

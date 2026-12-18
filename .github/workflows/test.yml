@@ -21,7 +21,8 @@ jobs:
           - { name: windows-x64, os: windows-latest, node: 24 }
           - { name: windows-arm64, os: windows-11-arm, node: 24 }
           # The oldest Node versions distros still ship: Debian 11, 12 and 13.
-          - { name: linux-x64 node 12, os: ubuntu-latest, node: 12 }
+          # Node 12 reads the runner's OpenSSL 3 config and chokes on it; Debian 11's is fine.
+          - { name: linux-x64 node 12, os: ubuntu-latest, node: 12, openssl_conf: /dev/null }
           - { name: linux-x64 node 18, os: ubuntu-latest, node: 18 }
           - { name: linux-x64 node 20, os: ubuntu-latest, node: 20 }
     steps:
@@ -30,12 +31,14 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - name: Install FFmpeg
-        if: runner.os != 'Windows'
         shell: bash
         run: |
           if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; fi
           if [ "$RUNNER_OS" = macOS ]; then brew install --quiet ffmpeg; fi
+          if [ "$RUNNER_OS" = Windows ]; then choco install ffmpeg -y --no-progress > /dev/null; fi
       - name: Tests
+        env:
+          OPENSSL_CONF: ${{ matrix.openssl_conf }}
         run: npm test
 
   emulated:
@@ -47,10 +50,9 @@ jobs:
         include:
           # Official Node.js images; armv7 stops at Node 22.
           - { name: linux-armv7, platform: linux/arm/v7, image: 'node:22-bookworm-slim' }
-          - { name: linux-s390x big-endian, platform: linux/s390x, image: 'node:24-bookworm-slim' }
+          - { name: linux-s390x big-endian, platform: linux/s390x, image: 'node:24-trixie-slim' }
           - { name: linux-ppc64le, platform: linux/ppc64le, image: 'node:24-bookworm-slim' }
-          # No official builds: Node.js from Debian (MIPS: Debian 12 is the last with it).
-          - { name: linux-mips64el, platform: linux/mips64le, image: 'debian:bookworm-slim' }
+          # No official builds: Node.js from Debian.
           - { name: linux-riscv64, platform: linux/riscv64, image: 'debian:trixie-slim' }
           - { name: linux-i386, platform: linux/386, image: 'debian:trixie-slim' }
     steps:
@@ -61,26 +63,34 @@ jobs:
           docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/app" -w /app ${{ matrix.image }} sh -c '
             set -e
             export DEBIAN_FRONTEND=noninteractive
-            apt-get update -qq
+            for i in 1 2 3; do apt-get update -qq && break; sleep 10; done
             apt-get install -y -qq --no-install-recommends ffmpeg $(command -v node > /dev/null || echo nodejs) > /dev/null
             echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)"
             node test/run.js'
 
-  mipsel:
-    # 32-bit little-endian MIPS, the CPU in most MIPS routers. There is no Docker image for it,
-    # so this builds a Debian 12 system (the last with Node.js on MIPS) and runs it under QEMU.
-    name: linux-mipsel (emulated)
+  mips:
+    # MIPS, the CPU in many routers. Docker has no MIPS images, so this builds a Debian 12
+    # system (the last Debian with Node.js on MIPS) and runs it under QEMU.
+    name: linux-${{ matrix.arch }} (emulated)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [mipsel, mips64el]
     steps:
       - uses: actions/checkout@v4
-      - name: Debian 12 for mipsel, with Node.js and FFmpeg
+      - name: QEMU for MIPS
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq qemu-user-static binfmt-support debootstrap debian-archive-keyring > /dev/null
-          sudo debootstrap --arch=mipsel --variant=minbase --include=nodejs,ffmpeg \
-            --keyring=/usr/share/keyrings/debian-archive-keyring.gpg bookworm /srv/mipsel http://deb.debian.org/debian > /dev/null
+          sudo apt-get install -y -qq qemu-user-binfmt debootstrap debian-archive-keyring > /dev/null \
+            || sudo apt-get install -y -qq qemu-user-static binfmt-support debootstrap debian-archive-keyring > /dev/null
+          ls /proc/sys/fs/binfmt_misc/ | grep -i mips
+      - name: Debian 12 for ${{ matrix.arch }}, with Node.js and FFmpeg
+        run: |
+          sudo debootstrap --foreign --arch=${{ matrix.arch }} --variant=minbase --include=nodejs,ffmpeg \
+            --keyring=/usr/share/keyrings/debian-archive-keyring.gpg bookworm /srv/root http://deb.debian.org/debian > /dev/null
+          sudo chroot /srv/root /debootstrap/debootstrap --second-stage > /dev/null
       - name: Tests
         run: |
-          sudo mount --bind "$PWD" /srv/mipsel/mnt
-          sudo mount -t proc proc /srv/mipsel/proc
-          sudo chroot /srv/mipsel sh -c 'cd /mnt && echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)" && node test/run.js'
+          sudo mount --bind "$PWD" /srv/root/mnt
+          sudo chroot /srv/root sh -c 'cd /mnt && echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)" && node test/run.js'

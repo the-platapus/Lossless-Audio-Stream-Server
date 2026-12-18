@@ -10,9 +10,10 @@ A tiny FFmpeg + Node.js server for your LAN, built to play on hardware as old as
 [![Download](https://img.shields.io/badge/download-Releases-555555?logo=github&logoColor=white)](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-Express-5fa04e?logo=nodedotjs&logoColor=white)](https://nodejs.org)
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-required-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org)
-[![Capture: Windows](https://img.shields.io/badge/capture-Windows%20·%20DirectShow-0078d4)](#requirements)
+[![Capture: Windows · macOS · Linux](https://img.shields.io/badge/capture-Windows%20·%20macOS%20·%20Linux-0078d4)](#requirements)
+[![CPUs: x64 · ARM · MIPS · more](https://img.shields.io/badge/CPUs-x64%20·%20ARM%20·%20MIPS%20·%20more-6e5494)](#platforms-and-cpus)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Synced mode](#synced-mode) · [Cast speakers](#google-cast-speakers) · [AirPlay](#airplay-input) · [Settings](#settings-and-configjson) · [Known issues](#known-issues)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Synced mode](#synced-mode) · [Cast speakers](#google-cast-speakers) · [AirPlay](#airplay-input) · [Platforms](#platforms-and-cpus) · [Settings](#settings-and-configjson) · [Known issues](#known-issues)
 
 </div>
 
@@ -23,9 +24,9 @@ A tiny FFmpeg + Node.js server for your LAN, built to play on hardware as old as
 <td width="33%" valign="top">📱 <b>Symbian too</b><br>S60 and Belle phones play the full-quality stream through a third-party player app.</td>
 </tr>
 <tr>
-<td valign="top">🎛️ <b>Pick the input in the browser</b><br>Line in, mic or any DirectShow device, chosen on the Settings page.</td>
+<td valign="top">🎛️ <b>Pick the input in the browser</b><br>Line in, mic or what the computer is playing, on Windows, macOS or Linux, chosen on the Settings page.</td>
 <td valign="top">🔌 <b>Nothing left running</b><br>Each listener gets its own FFmpeg, stopped the moment they disconnect.</td>
-<td valign="top">📦 <b>Single executables</b><br>Prebuilt with pkg, so there's no Node.js to install. FFmpeg is the only thing to add.</td>
+<td valign="top">📦 <b>Single executables</b><br>Prebuilt for PCs, Macs and Raspberry Pis (x64, arm64, armv7), so there's no Node.js to install. FFmpeg is the only thing to add.</td>
 </tr>
 </table>
 
@@ -33,7 +34,7 @@ A tiny FFmpeg + Node.js server for your LAN, built to play on hardware as old as
 
 ```mermaid
 flowchart LR
-    input["Line in / mic<br/>DirectShow device"] --> ffmpeg["FFmpeg<br/>AAC 320 kbps, ADTS"]
+    input["Line in / mic / what's playing<br/>DirectShow, AVFoundation,<br/>PulseAudio or ALSA"] --> ffmpeg["FFmpeg<br/>AAC 320 kbps, ADTS"]
     ffmpeg --> server["Node.js server<br/>port 6160, /stream"]
     server -- LAN --> ipod["iPod touch 4G<br/>Safari"]
     server -- LAN --> symbian["Symbian S60 / Belle<br/>player app"]
@@ -229,10 +230,42 @@ Things to know:
 
 ## Requirements
 
-- **FFmpeg** installed and on your `PATH`.
-- **Windows** for capture: listing devices and the default input both use DirectShow (`-f dshow`). In Windows sound settings, enable your input and set it as the default.
-- **Node.js** and npm, to run from source. The prebuilt executables bring their own Node.js 18.
-- The PC and your devices on the **same network**.
+- **FFmpeg** installed and on your `PATH`. AirPlay into Synced Mode and Cast speakers works without it; capturing an input and `/stream` need it.
+- **A capture input FFmpeg can open.** The server picks the driver for the system it runs on:
+  - **Windows:** DirectShow. In Windows sound settings, enable your input; *Stereo Mix* captures what the PC plays.
+  - **macOS:** AVFoundation. Microphones and line ins work; to capture what the Mac plays, add a loopback device such as BlackHole.
+  - **Linux:** PulseAudio, which PipeWire also provides, when a sound server is running. Its *Monitor of…* devices capture what the computer plays. Otherwise it uses ALSA, as on a headless Raspberry Pi with a USB sound card.
+- **Node.js 12 or newer**, to run from source. The prebuilt executables bring their own (Node.js 24; 22 on 32-bit ARM).
+- The server and your devices on the **same network**.
+
+## Platforms and CPUs
+
+The server is plain JavaScript and needs no compiled modules, so it runs anywhere Node.js and FFmpeg do. Audio is little-endian on the wire whatever the CPU, so big-endian machines work too. What decides where it can run is whether Node.js exists for the CPU:
+
+| CPU | Typical devices | Node.js | FFmpeg | Capture | Prebuilt executable | Tested |
+|---|---|---|---|---|---|---|
+| **x86-64** | PCs, Intel Macs | Official builds, every distro | Everywhere | DirectShow, AVFoundation, PulseAudio, ALSA | `win-x64`, `macos-x64`, `linux-x64` | CI_X64 |
+| **arm64** (aarch64, 64-bit armv8) | Raspberry Pi 3, 4 and 5 on a 64-bit OS, Apple Silicon Macs, Windows on Arm, ARM servers | Official builds, every distro | Distro packages, Homebrew, static builds | PulseAudio or ALSA, AVFoundation, DirectShow | `linux-arm64`, `macos-arm64`, `win-arm64` | CI_ARM64 |
+| **armv7** (armhf, also armv8 boards on a 32-bit OS) | Raspberry Pi 2, or 3 and 4 on 32-bit Raspberry Pi OS | Official builds up to Node.js 22 (24 dropped them); Debian and Raspberry Pi OS packages | Distro packages, static builds | ALSA or PulseAudio | `linux-armv7` | CI_ARMV7 |
+| **armv6** | Raspberry Pi 1, Zero, Zero W | Unofficial builds (`armv6l`) up to Node.js 22 | Raspberry Pi OS | ALSA | From source | Not tried. Too slow for `/stream`; see below. |
+| **mipsel** (MIPS, little-endian) | Routers with MediaTek MT7621 and similar, MIPS boards | Debian 12 (Node.js 18). OpenWrt 23.05 (Node.js 18), but only on chips with an FPU, which few routers have. Node.js 18 is the last for 32-bit MIPS: OpenWrt 24.10 and Debian 13 moved to Node.js 20 without it. | Debian 12, OpenWrt | ALSA (USB sound card) | From source | CI_MIPSEL |
+| **mips64el** | Loongson 3, Cavium boards | Debian 12 (Node.js 18) | Debian 12 | ALSA | From source | CI_MIPS64EL |
+| **mips** (MIPS, big-endian) | Routers with Atheros/Qualcomm (ath79) chips | **None new enough.** The last build anywhere is Debian 10's Node.js 10; the server needs 12 or newer. | — | — | — | Can't run here. |
+| **riscv64** | VisionFive 2, Milk-V, Lichee Pi 4A | Debian 13 (Node.js 20), unofficial builds | Debian | ALSA or PulseAudio | From source | CI_RISCV64 |
+| **i386** (32-bit x86) | Old PCs and netbooks | Debian 13 (Node.js 20); official Windows x86 builds up to Node.js 22 | Distro packages | ALSA or PulseAudio, DirectShow | From source | CI_I386 |
+| **ppc64le** | IBM POWER | Official builds | Distro packages | ALSA or PulseAudio | From source | CI_PPC64LE |
+| **s390x** (big-endian) | IBM Z mainframes | Official builds | Distro packages | No sound hardware: AirPlay in, listeners out | From source | CI_S390X |
+
+**Android.** [Termux](https://termux.dev) has current Node.js and FFmpeg (`pkg install nodejs ffmpeg`), so a phone or tablet can run the server from source. Android doesn't let a terminal app record what other apps play, so use AirPlay as the input there. Not tried yet.
+
+**Running from source** is the same everywhere: install Node.js and FFmpeg from the table, then `git clone`, `npm install` and `npm start` (see [Quick start](#quick-start)). On Debian, Ubuntu and Raspberry Pi OS that's `sudo apt install nodejs npm ffmpeg git`.
+
+### How much it needs
+
+- **Memory.** About 75 MB for the server itself (Node.js 24 on x64), plus a few MB per FFmpeg. A 128 MB router is too tight for Node.js; 256 MB and up is fine.
+- **AirPlay.** Decoding Apple Lossless takes about 1% of one core of an Intel i5-8265U laptop (89× faster than real time).
+- **Synced Mode and Cast speakers.** One capture shared by every listener, sent as plain PCM: little CPU per listener, about 1.4 Mbit/s of network each.
+- **`/stream`** is the heavy part: each listener gets its own FFmpeg encoding AAC at 320 kbps, which takes about 15% of one i5-8265U core. Expect several times that per listener on a Raspberry Pi 3 or 4 (an estimate; not measured yet), and on a Pi Zero or a router not even one stream in real time. There, use Synced Mode, Cast speakers, or a lower `-b:a` in `config.json`.
 
 ## Quick start
 
@@ -249,7 +282,19 @@ On Windows you can also double-click `START_SERVER.bat`; on Linux and macOS ther
 
 ### Prebuilt executable
 
-[Releases](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases) has `the-platapus-audio-streamer-win.exe`, `-linux` and `-macos`. Put FFmpeg on your `PATH` and run it. It keeps `config.json` next to itself. The executables date from September 2025, so run from source for the latest code.
+[Releases](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases) has one file per system and CPU, named `the-platapus-audio-streamer-` plus:
+
+| File ends in | For |
+|---|---|
+| `win-x64.exe`, `win-arm64.exe` | Windows on Intel/AMD, Windows on Arm |
+| `macos-arm64`, `macos-x64` | Apple Silicon Macs, Intel Macs |
+| `linux-x64` | Linux PCs |
+| `linux-arm64` | Raspberry Pi 3, 4 and 5 on a 64-bit OS, other 64-bit ARM Linux |
+| `linux-armv7` | Raspberry Pi 2, 3 and 4 on a 32-bit OS, other 32-bit ARM Linux |
+
+Put FFmpeg on your `PATH` and run it. It keeps `config.json` next to itself. On Linux and macOS, make it runnable first with `chmod +x <file>`. On macOS, if it's blocked as unverified, run `xattr -d com.apple.quarantine <file>`. The Linux files are static, so they run on any distribution, Alpine included. Other CPUs run from source (see [Platforms and CPUs](#platforms-and-cpus)).
+
+The executables on the Releases page date from September 2025 (x64 only, the older names `-win.exe`, `-linux` and `-macos`). The ones above come with the next release, so run from source for the latest code until then.
 
 ### Listen
 
@@ -265,7 +310,7 @@ Open that address on your device. The player starts by itself; tap play if it do
 
 Open **Audio Settings** from the player page (`/settings.html`), pick your input under **Audio Input Device** and tap **Set Device**. The next listener gets the new input; until an input is set, `/stream` answers "No audio input selected."
 
-Everything is stored in `config.json`, next to `server.js` (or the executable). The repo ships one set to `Line In (High Definition Audio Device)`. If it's missing, the server writes the defaults when it starts:
+Everything is stored in `config.json`, next to `server.js` (or the executable). The repo ships one set to `Line In (High Definition Audio Device)`, a Windows device; on macOS and Linux, pick your own device on the Settings page and it switches to that system's driver. If `config.json` is missing, the server writes the defaults when it starts, with the capture driver for that system (`dshow`, `avfoundation`, `pulse`, `alsa` or `oss`). On Windows:
 
 ```json
 {
@@ -284,7 +329,7 @@ Everything is stored in `config.json`, next to `server.js` (or the executable). 
 
 | Flags | What they do |
 |---|---|
-| `-f dshow -i audio=<device>` | Capture from the DirectShow device. **Set Device** rewrites the `audio=` part. |
+| `-f <driver> -i <device>` | Where to capture from. **Set Device** rewrites both. Windows: `-f dshow -i audio=<name>`. macOS: `-f avfoundation -i :<name>`. Linux: `-f pulse -i <source>` or `-f alsa -i <device>` (`default`, `hw:1,0`, …). |
 | `-c:a aac -b:a 320k` | Encode to AAC at 320 kbps. |
 | `-fflags +bitexact` | Leave out encoder version and build details, so the output only depends on the input. |
 | `-f adts pipe:1` | Write raw AAC frames (ADTS) to standard output, which the server streams. |
@@ -310,7 +355,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 | `/cast/volume` | POST | Sets playing speaker `id`'s volume to `level` (0 to 1) |
 | `/cast/clicks` | POST | Turns the speakers' click test `on` (1) or off (0) |
 | `/cast/stream/<token>.wav` | GET | The stream a speaker plays; only the speaker is given the token |
-| `/devices` | GET | DirectShow audio inputs and the selected one, as JSON |
+| `/devices` | GET | Audio inputs for this system's capture driver, with readable names, and the selected one, as JSON |
 | `/set-device` | POST | Saves `device` as the input |
 | `/set-ffmpeg` | POST | Saves `args` as the FFmpeg output flags |
 | `/logs` | GET | The last 200 log lines |
@@ -328,15 +373,40 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
 - **AirPlay has only been tried with one iPhone so far**, playing to one listener, a Galaxy S3 in Chrome.
 - **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
-- **Capture only works on Windows for now.** Devices are listed through DirectShow. On any other system `/set-ffmpeg` picks `avfoundation` (macOS only), because `os.platform() === "darwin"||"linux"` is always true.
+- **Capture on macOS and Windows on Arm hasn't been tried on real hardware yet.** Listing devices and naming them for FFmpeg follow FFmpeg's documented output; Linux capture (PulseAudio and ALSA) has been tried.
+- **Reset Config writes the Windows defaults** (`-f dshow`) on every system. Pick a device afterwards and it switches to the right driver.
+
+## Tests
+
+```bash
+npm test
+```
+
+No extra installs needed; tests that need FFmpeg skip themselves without it. They check that:
+
+- Apple Lossless decodes bit-exact against FFmpeg's own decoder.
+- An AirPlay sender (plain PCM, and encrypted ALAC) reaches Synced Mode sample for sample.
+- The Cast speaker stream keeps the samples intact, resampled or not.
+- The Synced Mode page reads the server's packets right.
+- The capture driver and device names are right on each system.
+
+`npm test` runs everything twice: once as usual, and once with the big-endian code forced on, so that code is checked even on a little-endian PC. [`.github/workflows/test.yml`](.github/workflows/test.yml) runs the tests on every push:
+
+- **Natively** on Linux (x64 and arm64), macOS (Apple Silicon) and Windows (x64 and Arm), and on Node.js 12, 18 and 20.
+- **Under QEMU emulation** on armv7, mipsel, mips64el, riscv64, i386, ppc64le and s390x. s390x is big-endian, so it's the real test of the byte-order handling.
 
 ## Building the executables
 
 ```bash
-npm run build
+npm install
+npm run build                          # all of them
+node scripts/build.js linux-arm64      # or just some: linux-x64, linux-arm64, linux-armv7,
+                                       # macos-x64, macos-arm64, win-x64, win-arm64
 ```
 
-This runs [pkg](https://github.com/vercel/pkg) for Windows, Linux and macOS (Node.js 18, x64), then sets the icon on the Windows executable with rcedit. Pushing a tag like `v1.0.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml), which builds on Windows, Linux and macOS runners for a GitHub Release.
+This runs [@yao-pkg/pkg](https://github.com/yao-pkg/pkg), the maintained successor to vercel/pkg, into `dist/`. Every target builds on any system, since the JavaScript is stored as is rather than compiled for the target. Windows executables then get their icon and name with [resedit](https://www.npmjs.com/package/resedit-cli), which leaves pkg's payload intact. 32-bit ARM uses Node.js 22, the last version built for it; everything else uses Node.js 24.
+
+Pushing a tag like `v1.0.0` runs [`.github/workflows/release.yml`](.github/workflows/release.yml). It builds each executable on a matching machine where GitHub has one (armv7 is built on x64 and started under QEMU). It starts each one and checks it serves its pages (`node scripts/smoke.js <file>`), then publishes them as a GitHub Release. Run it by hand from the Actions tab to build without releasing.
 
 ## Project layout
 
@@ -349,6 +419,8 @@ This runs [pkg](https://github.com/vercel/pkg) for Windows, Linux and macOS (Nod
 | `airplay.js` | AirPlay input: mDNS announcement, RTSP, RTP, timing, and the paced PCM output |
 | `alac.js` | Apple Lossless decoder, ported from Apple's reference code |
 | `chimes.js` | The status chimes and how they're mixed into the stream |
+| `capture.js` | Picks the capture driver for the system, names devices for it and lists them |
+| `pcm.js` | Reads and writes 16-bit little-endian PCM on any CPU |
 | `public/index.html` | The player page, iOS 6 style |
 | `public/sync.html`, `public/sync-client.js` | The synced player (ES5, for old browsers) |
 | `public/speakers.html` | The Cast speakers page (ES5) |
@@ -356,7 +428,10 @@ This runs [pkg](https://github.com/vercel/pkg) for Windows, Linux and macOS (Nod
 | `config.json` | Your input and FFmpeg flags |
 | `START_SERVER.bat`, `start_server.sh` | Start the server with a double-click or from a shell |
 | `favicon.ico` | The icon, also used for the Windows executable |
-| `.github/workflows/release.yml` | Builds the executables when a `v*` tag is pushed |
+| `test/` | The tests (`npm test`) and a minimal AirPlay sender they use |
+| `scripts/build.js`, `scripts/smoke.js` | Build the executables; start one and check it answers |
+| `.github/workflows/test.yml` | Runs the tests on every CPU on each push |
+| `.github/workflows/release.yml` | Builds, checks and publishes the executables when a `v*` tag is pushed |
 | `preferred-device.txt` | Left over from an earlier version; the server doesn't read it |
 
 <br>

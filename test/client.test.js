@@ -8,7 +8,7 @@ const path = require('path');
 const { test, testSignal } = require('./lib');
 
 const src = fs.readFileSync(path.join(__dirname, '..', 'public', 'sync-client.js'), 'utf8');
-const fnText = src.match(/\n    function readLE\([\s\S]*?\n    }\n/);
+const fnText = src.match(/\r?\n    function readLE\([\s\S]*?\r?\n    }\r?\n/); // Windows checkouts use CRLF
 const readLE = fnText && new Function(`${fnText[0]}; return readLE;`)();
 const LITTLE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 

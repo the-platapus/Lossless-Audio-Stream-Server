@@ -22,9 +22,11 @@ const TARGETS = {
 };
 
 const root = path.join(__dirname, '..');
+// A dev dependency's command, run with this Node (some packages don't export package.json,
+// so read it from node_modules directly).
 function bin(pkgName, cmd) {
-    const dir = path.dirname(require.resolve(`${pkgName}/package.json`, { paths: [root] }));
-    const { bin: b } = require(path.join(dir, 'package.json'));
+    const dir = path.join(root, 'node_modules', ...pkgName.split('/'));
+    const { bin: b } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
     return path.join(dir, typeof b === 'string' ? b : b[cmd]);
 }
 

@@ -57,10 +57,13 @@ async function roundTrip(codec, encrypt) {
         execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', path.join(dir, 'send.wav'), '-c:a', 'alac', '-sample_fmt', 's16p', m4a]);
         const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_packets', '-of', 'json', m4a], { maxBuffer: 1 << 30 }));
         const file = fs.readFileSync(m4a);
-        packets = probe.packets.map(p => ({
+        // FFmpeg's encoder makes 4096-frame packets; the last one holds what's left.
+        const total = pcm.length / 4;
+        packets = probe.packets.map((p, i) => ({
             data: file.subarray(+p.pos, +p.pos + +p.size),
-            frames: Math.round(+p.duration_time * 44100),
+            frames: Math.min(4096, total - i * 4096),
         }));
+        assert.strictEqual(packets.length, Math.ceil(total / 4096), 'unexpected ALAC packet count');
         frameLength = 4096;
     }
     const from = r.chunks.length;
