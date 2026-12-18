@@ -158,7 +158,7 @@ Things to know:
 - **Not bit-exact.** Speaker clocks always drift a little, so audio to a speaker is resampled by a few parts per million. Browsers whose clocks match still get untouched samples.
 - **Firewall.** The speaker must be able to reach the server on port 6160, and discovery uses multicast DNS (UDP 5353).
 - **Output only.** Phones can't cast *to* this server: they only cast to devices carrying Google-signed certificates. Apple devices can play to it with [AirPlay](#airplay-input) instead.
-- **Testing so far.** Tested against a simulated speaker on the same machine: its clock ran 150 ppm fast, it buffered 2 s before playing, its replies came with up to 30 ms of random delay, and its download stalled for 1.5 s mid-stream. It lined up within 3 s of starting and of the stall. Once it had learned the speaker's clock speed (about 30 s), it stayed within 2.5 ms of the browsers, and mostly within 1 ms. Real Google Homes haven't been tried yet.
+- **Testing so far.** Tested against a simulated speaker on the same machine: its clock ran 150 ppm fast, it buffered 2 s before playing, its replies came with up to 30 ms of random delay, and its download stalled for 1.5 s mid-stream. It lined up within 3 s of starting and of the stall. Once it had learned the speaker's clock speed (about 30 s), it stayed within 2.5 ms of the browsers, and mostly within 1 ms. On real hardware it has since cast to Bagga, a Google Cast speaker pair, alongside a phone in Synced Mode, and played perfectly by ear, across a switch to AirPlay too. The pair buffered about 8 s before playing, which the server skipped to line up within 10 s of starting. In the first few minutes it then made a handful of 40–50 ms corrections.
 
 ## AirPlay input
 
@@ -382,7 +382,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 - **Synced mode stops when an iPhone or iPod locks.** iOS suspends Web Audio when the screen turns off, so keep the screen on. iPhones also mute Web Audio in silent mode. The normal stream keeps playing in both cases.
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
 - **AirPlay has only been tried with one iPhone so far**, an iPhone 13, playing to up to three listeners at once. Macs and other iPhones haven't been tried yet.
-- **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
+- **Cast has only been tried on one real speaker pair so far**, Bagga. Single speakers and other Google Home and Nest models haven't been tried yet.
 - **CPUs other than x86-64 are experimental.** They pass the automated tests, but none has been used for real yet. See [Platforms and CPUs](#platforms-and-cpus).
 - **Capture on macOS and Windows on Arm hasn't been tried on real hardware yet.** Listing devices and naming them for FFmpeg follow FFmpeg's documented output; Linux capture (PulseAudio and ALSA) has been tried.
 
