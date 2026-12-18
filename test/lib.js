@@ -55,7 +55,9 @@ function tmpDir() {
     return tmp;
 }
 function cleanup() {
-    if (tmp) fs.rmSync(tmp, { recursive: true, force: true });
+    if (!tmp) return;
+    if (fs.rmSync) fs.rmSync(tmp, { recursive: true, force: true });
+    else fs.rmdirSync(tmp, { recursive: true }); // Node 12 and 13
 }
 
 // A deterministic stereo test signal as s16le bytes, written byte by byte so it is the same

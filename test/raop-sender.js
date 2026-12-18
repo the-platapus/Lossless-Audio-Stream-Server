@@ -9,7 +9,18 @@ const { performance } = require('perf_hooks');
 const LATENCY = 88200; // frames: 2 s
 const NTP_BASE = performance.timeOrigin + 2208988800000;
 const ntpNow = () => performance.now() + NTP_BASE;
-const AIRPORT_N = '59dE8qLieItsH1WgjrcFRKj6eUWqi+bGLOX1HL3U3GhC/j0Qg90u3sG/1CUtwC5vOYvfDmFI6oSFXi5ELabWJmT2dKHzBJKa3k9ok+8t9ucRqMd6DZHJ2YCCLlDRKSKv6kDqnw4UwPdpOMXziC/AMj3Z/lUVX1G7WSHCAWKf1zNS1eLvqr+boEjXuBOitnZ/bDzPHrTOZz0Dew0uowxf/+sG+NCK3eQJVxqcaJ/vEHKIVd2M+5qL71yJQ+87X6oV3eaYvt3zWZYD6z5vYTcrtij2VZ9Zmni/UAaHqn9JdsBWLUEpVviYnhimNVvYFZeCXg/IdTQ+x4IRdiXNv5hEew==';
+// The AirPort Express public key: senders encrypt the stream key to it.
+const AIRPORT_PUB = [
+    '-----BEGIN PUBLIC KEY-----',
+    'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA59dE8qLieItsH1WgjrcF',
+    'RKj6eUWqi+bGLOX1HL3U3GhC/j0Qg90u3sG/1CUtwC5vOYvfDmFI6oSFXi5ELabW',
+    'JmT2dKHzBJKa3k9ok+8t9ucRqMd6DZHJ2YCCLlDRKSKv6kDqnw4UwPdpOMXziC/A',
+    'Mj3Z/lUVX1G7WSHCAWKf1zNS1eLvqr+boEjXuBOitnZ/bDzPHrTOZz0Dew0uowxf',
+    '/+sG+NCK3eQJVxqcaJ/vEHKIVd2M+5qL71yJQ+87X6oV3eaYvt3zWZYD6z5vYTcr',
+    'tij2VZ9Zmni/UAaHqn9JdsBWLUEpVviYnhimNVvYFZeCXg/IdTQ+x4IRdiXNv5hE',
+    'ewIDAQAB',
+    '-----END PUBLIC KEY-----',
+].join('\n');
 
 function writeNtp(b, o, ms) {
     const s = Math.floor(ms / 1000);
@@ -33,9 +44,7 @@ function pcmPackets(s16le) {
 function send(opts) {
     const { port, codec, packets, encrypt } = opts;
     const frameLength = opts.frameLength || 352;
-    const airportPub = crypto.createPublicKey({
-        key: { kty: 'RSA', n: Buffer.from(AIRPORT_N, 'base64').toString('base64url'), e: 'AQAB' }, format: 'jwk',
-    });
+    const airportPub = crypto.createPublicKey(AIRPORT_PUB);
     const aesKey = crypto.randomBytes(16);
     const aesIv = crypto.randomBytes(16);
     const seal = data => {

@@ -1,0 +1,67 @@
+name: Tests
+
+# The test suite (npm test) on every CPU the server is meant to run on: natively where GitHub
+# has the machine, under QEMU emulation where it doesn't. Needs nothing from npm.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-latest, node: 24 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, node: 24 }
+          - { name: macos-arm64, os: macos-latest, node: 24 }
+          - { name: windows-x64, os: windows-latest, node: 24 }
+          - { name: windows-arm64, os: windows-11-arm, node: 24 }
+          # The oldest Node versions distros still ship: Debian 11, 12 and 13.
+          - { name: linux-x64 node 12, os: ubuntu-latest, node: 12 }
+          - { name: linux-x64 node 18, os: ubuntu-latest, node: 18 }
+          - { name: linux-x64 node 20, os: ubuntu-latest, node: 20 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Install FFmpeg
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null; fi
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet ffmpeg; fi
+      - name: Tests
+        run: npm test
+
+  emulated:
+    name: ${{ matrix.name }} (emulated)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Official Node.js images; armv7 stops at Node 22.
+          - { name: linux-armv7, platform: linux/arm/v7, image: 'node:22-bookworm-slim' }
+          - { name: linux-s390x big-endian, platform: linux/s390x, image: 'node:24-bookworm-slim' }
+          - { name: linux-ppc64le, platform: linux/ppc64le, image: 'node:24-bookworm-slim' }
+          # No official builds: Node.js from Debian (MIPS: Debian 12 is the last with it).
+          - { name: linux-mips64el, platform: linux/mips64le, image: 'debian:bookworm-slim' }
+          - { name: linux-riscv64, platform: linux/riscv64, image: 'debian:trixie-slim' }
+          - { name: linux-i386, platform: linux/386, image: 'debian:trixie-slim' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - name: Tests
+        run: |
+          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/app" -w /app ${{ matrix.image }} sh -c '
+            set -e
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends ffmpeg $(command -v node > /dev/null || echo nodejs) > /dev/null
+            echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)"
+            node test/run.js'

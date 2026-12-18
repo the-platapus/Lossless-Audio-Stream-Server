@@ -3,38 +3,61 @@ name: Build and Release
 on:
   push:
     tags:
-      - 'v*'   # only runs when you push a tag like v1.0.0
+      - 'v*'          # a tag like v1.0.0 builds everything and publishes a GitHub Release
+  workflow_dispatch:  # or build by hand from the Actions tab: the files are kept as artifacts
 
 jobs:
   build:
+    name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-
+        include:
+          - { target: linux-x64, os: ubuntu-latest }
+          - { target: linux-arm64, os: ubuntu-24.04-arm }
+          - { target: linux-armv7, os: ubuntu-latest, emulate: linux/arm/v7 }
+          - { target: macos-arm64, os: macos-latest }
+          - { target: macos-x64, os: macos-latest, nosmoke: true } # cross-built; no Intel Mac to try it on
+          - { target: win-x64, os: windows-latest }
+          - { target: win-arm64, os: windows-11-arm }
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 18
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Build executables
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - name: Build
+        run: node scripts/build.js ${{ matrix.target }}
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.emulate
+      - name: Smoke test
+        if: '!matrix.nosmoke'
+        shell: bash
         run: |
-          npx pkg . --targets node18-${{ matrix.os == 'windows-latest' && 'win-x64' || matrix.os == 'macos-latest' && 'macos-x64' || 'linux-x64' }}
-
-      - name: Upload binaries
-        uses: softprops/action-gh-release@v2
+          f="dist/$(node -p "require('./scripts/build').outputName('${{ matrix.target }}')")"
+          if [ -n "${{ matrix.emulate }}" ]; then
+            SMOKE_TIMEOUT_S=180 node scripts/smoke.js docker run --rm --platform ${{ matrix.emulate }} --network host \
+              -e PORT=6199 -v "$PWD/dist:/dist" debian:bookworm-slim "/$f"
+          else
+            node scripts/smoke.js "$f"
+          fi
+      - uses: actions/upload-artifact@v4
         with:
-          files: |
-            *.exe
-            *.deb
-            *.dmg
-            *-x64
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          name: ${{ matrix.target }}
+          path: dist/the-platapus-audio-streamer-*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
