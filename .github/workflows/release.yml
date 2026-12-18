@@ -61,3 +61,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+          body: |
+            The ARM builds (`win-arm64`, `macos-arm64`, `linux-arm64`, `linux-armv7`) are experimental: they pass the automated tests but haven't been used on real hardware yet.

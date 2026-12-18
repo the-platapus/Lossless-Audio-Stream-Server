@@ -242,6 +242,8 @@ Things to know:
 
 ## Platforms and CPUs
 
+> **Experimental: every CPU except x86-64.** The server has only been used for real on an x86-64 Linux laptop. On every other CPU in this table, it has only passed the automated tests in GitHub's CI: on real ARM machines for arm64, under emulation for the rest. That goes for the arm64, armv7 and Apple Silicon executables too. None of them has played audio to a real listener yet, so expect rough edges.
+
 The server is plain JavaScript and needs no compiled modules, so it runs anywhere Node.js and FFmpeg do. Audio is little-endian on the wire whatever the CPU, so big-endian machines work too. What decides where it can run is whether Node.js exists for the CPU:
 
 | CPU | Typical devices | Node.js | FFmpeg | Capture | Prebuilt executable | Tested |
@@ -291,7 +293,7 @@ On Windows you can also double-click `START_SERVER.bat`; on Linux and macOS ther
 
 ### Prebuilt executable
 
-[Releases](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases) has one file per system and CPU, named `the-platapus-audio-streamer-` plus:
+[Releases](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases) has one file per system and CPU, named `the-platapus-audio-streamer-` plus the ending below. The ARM files (`win-arm64`, `macos-arm64`, `linux-arm64`, `linux-armv7`) are experimental builds: they pass the automated tests but haven't been used on real hardware yet (see [Platforms and CPUs](#platforms-and-cpus)).
 
 | File ends in | For |
 |---|---|
@@ -381,6 +383,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
 - **AirPlay has only been tried with one iPhone so far**, an iPhone 13, playing to up to three listeners at once. Macs and other iPhones haven't been tried yet.
 - **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
+- **CPUs other than x86-64 are experimental.** They pass the automated tests, but none has been used for real yet. See [Platforms and CPUs](#platforms-and-cpus).
 - **Capture on macOS and Windows on Arm hasn't been tried on real hardware yet.** Listing devices and naming them for FFmpeg follow FFmpeg's documented output; Linux capture (PulseAudio and ALSA) has been tried.
 
 ## Tests
