@@ -21,9 +21,9 @@ let logs = [];
 // The capture driver for this machine: DirectShow, AVFoundation, PulseAudio, ALSA or OSS.
 const { driver: CAPTURE_DRIVER, ffmpeg: HAVE_FFMPEG } = capture.detectDriver();
 
-// Ensure config exists
-if (!fs.existsSync(CONFIG_PATH)) {
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify({
+// The starting config: this machine's capture driver, no device picked yet, AAC out.
+function defaultConfig() {
+    return {
         selectedDevice: null,
         ffmpeg: [
             ...capture.inputArgs(CAPTURE_DRIVER, null),
@@ -33,7 +33,12 @@ if (!fs.existsSync(CONFIG_PATH)) {
             "-f", "adts",
             "pipe:1"
         ]
-    }, null, 2));
+    };
+}
+
+// Ensure config exists
+if (!fs.existsSync(CONFIG_PATH)) {
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify(defaultConfig(), null, 2));
 }
 
 app.use(express.static(path.join(__dirname, "public")));
@@ -212,7 +217,7 @@ app.get("/logs", (req, res) => {
 // Prefill args for settings.html
 app.get("/ffmpeg-args", (req, res) => {
     const config = loadConfig();
-    const userArgs = config.ffmpeg.slice(4); // Skip: -f dshow -i audio=...
+    const userArgs = config.ffmpeg.slice(4); // Skip: -f <driver> -i <device>
     res.send(userArgs.join(" "));
 });
 
@@ -223,18 +228,7 @@ app.post("/reset-config", (req, res) => {
             log("🗑️ config.json deleted.");
         }
         // Recreate with default values
-        fs.writeFileSync(CONFIG_PATH, JSON.stringify({
-            selectedDevice: null,
-            ffmpeg: [
-                "-f", "dshow",
-                "-i", "audio=default",
-                "-c:a", "aac",
-                "-b:a", "320k",
-                "-fflags", "+bitexact",
-                "-f", "adts",
-                "pipe:1"
-            ]
-        }, null, 2));
+        fs.writeFileSync(CONFIG_PATH, JSON.stringify(defaultConfig(), null, 2));
         log("📝 config.json recreated with default values.");
         res.sendStatus(200);
     } catch (error) {

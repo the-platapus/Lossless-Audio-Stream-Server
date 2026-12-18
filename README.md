@@ -367,7 +367,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 | `/set-ffmpeg` | POST | Saves `args` as the FFmpeg output flags |
 | `/logs` | GET | The last 200 log lines |
 | `/ffmpeg-args` | GET | The current output flags |
-| `/reset-config` | POST | Rewrites `config.json` with the defaults |
+| `/reset-config` | POST | Rewrites `config.json` with the defaults for this system's capture driver |
 
 </details>
 
@@ -375,13 +375,11 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 
 - **Slight audio artifacts on pre-2011 Apple devices**, due to pushing those damn things to their limits.
 - **The FFmpeg Arguments box in Settings doesn't save.** The form posts to `/set-ffmpeg-raw`, but the server listens on `/set-ffmpeg`. Edit `config.json` instead.
-- **Debug logs, the arguments box and Reset Config fail.** The `/logs`, `/ffmpeg-args` and `/reset-config` handlers are written as `(res)` instead of `(req, res)`. To reset, stop the server, delete `config.json` and start it again.
 - **Synced mode stops when an iPhone or iPod locks.** iOS suspends Web Audio when the screen turns off, so keep the screen on. iPhones also mute Web Audio in silent mode. The normal stream keeps playing in both cases.
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
 - **AirPlay has only been tried with one iPhone so far**, playing to one listener, a Galaxy S3 in Chrome.
 - **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
 - **Capture on macOS and Windows on Arm hasn't been tried on real hardware yet.** Listing devices and naming them for FFmpeg follow FFmpeg's documented output; Linux capture (PulseAudio and ALSA) has been tried.
-- **Reset Config writes the Windows defaults** (`-f dshow`) on every system. Pick a device afterwards and it switches to the right driver.
 
 ## Tests
 
