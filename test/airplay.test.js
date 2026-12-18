@@ -7,7 +7,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { test, skip, has, tmpDir, testSignal, wavFile, alacPackets, fmtpFromCookie } = require('./lib');
+const { test, skip, has, tmpDir, testSignal, wavFile, alacPackets, alacVerbatimPackets, fmtpFromCookie } = require('./lib');
 const { AirPlayReceiver } = require('../airplay');
 const { SyncHub } = require('../sync');
 const sender = require('./raop-sender');
@@ -45,12 +45,20 @@ async function setup() {
     return rig;
 }
 
-async function roundTrip(codec, encrypt) {
+// kind: 'pcm' (L16, 352 frames), 'alac' (352-frame ALAC packets, as iPhones send) or
+// 'alac-ffmpeg' (FFmpeg-compressed ALAC, 4096-frame packets; a quiet signal keeps them under
+// 9 KB, since macOS won't pass bigger UDP datagrams by default).
+async function roundTrip(kind, encrypt) {
     const r = await setup();
-    const pcm = testSignal(3 * 44100, codec === 'alac' ? 11 : 12);
-    let packets = sender.pcmPackets(pcm);
+    const pcm = testSignal(3 * 44100, { pcm: 12, alac: 11, 'alac-ffmpeg': 13 }[kind], kind === 'alac-ffmpeg');
+    let packets;
     let fmtp = null;
-    if (codec === 'alac') {
+    if (kind === 'pcm') {
+        packets = sender.pcmPackets(pcm);
+    } else if (kind === 'alac') {
+        packets = alacVerbatimPackets(pcm, 352);
+        fmtp = '352 0 16 40 10 14 2 255 0 0 44100';
+    } else {
         const dir = tmpDir();
         fs.writeFileSync(path.join(dir, 'send.wav'), wavFile(pcm));
         const m4a = path.join(dir, 'send.m4a');
@@ -64,19 +72,22 @@ async function roundTrip(codec, encrypt) {
         assert.strictEqual(packets.length, Math.ceil(total / frameLength), 'unexpected ALAC packet count');
     }
     const from = r.chunks.length;
-    await sender.send({ port: r.port, codec, packets, fmtp, encrypt });
+    const stats = await sender.send({ port: r.port, codec: kind === 'pcm' ? 'pcm' : 'alac', packets, fmtp, encrypt });
     const got = Buffer.concat(r.chunks.slice(from));
     const at = got.indexOf(pcm.subarray(0, 64));
     if (at < 0 || !got.subarray(at, at + pcm.length).equals(pcm)) {
-        throw new Error(`hub output does not match what was sent (start ${at === -1 ? 'not found' : `at byte ${at}`})\n` +
+        throw new Error(`hub output does not match what was sent (start ${at === -1 ? 'not found' : `at byte ${at}`}); ` +
+            `largest packet ${stats.largest} bytes, socket errors: ${stats.errors.join('; ') || 'none'}\n` +
             r.logs.slice(-15).join('\n'));
     }
-    return `${packets.length} packets${fmtp ? ` (fmtp ${fmtp})` : ''}, all ${pcm.length / 4} frames identical`;
+    return `${packets.length} packets up to ${stats.largest} bytes, all ${pcm.length / 4} frames identical`;
 }
 
 test('airplay: plain PCM sender → hub is bit-exact', () => roundTrip('pcm', false));
 
-test('airplay: encrypted ALAC sender → hub is bit-exact', () => {
+test('airplay: encrypted ALAC sender (352-frame packets, like an iPhone) → hub is bit-exact', () => roundTrip('alac', true));
+
+test('airplay: encrypted FFmpeg-compressed ALAC sender → hub is bit-exact', () => {
     if (!has('ffmpeg') || !has('ffprobe')) skip('no ffmpeg/ffprobe');
-    return roundTrip('alac', true);
+    return roundTrip('alac-ffmpeg', true);
 });

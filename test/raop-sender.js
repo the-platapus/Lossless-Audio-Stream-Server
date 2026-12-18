@@ -68,6 +68,8 @@ function send(opts) {
     const timing = dgram.createSocket('udp4');
     const audio = dgram.createSocket('udp4');
     const sent = new Map();
+    const stats = { errors: [], largest: 0 };
+    for (const s of [control, timing, audio]) s.on('error', err => stats.errors.push(err.message));
     timing.on('message', (m, r) => {
         if ((m[1] & 0x7f) !== 0x52) return;
         const t = ntpNow();
@@ -162,6 +164,7 @@ function send(opts) {
             hdr.writeUInt32BE(rtp >>> 0, 4);
             hdr.writeUInt32BE(0x1234, 8);
             const pkt = Buffer.concat([hdr, seal(p.data)]);
+            stats.largest = Math.max(stats.largest, pkt.length);
             sent.set(seq & 0xffff, pkt);
             audio.send(pkt, server.audio, '127.0.0.1');
             first = false;
@@ -174,6 +177,7 @@ function send(opts) {
         control.close();
         timing.close();
         audio.close();
+        return stats;
     })();
 }
 

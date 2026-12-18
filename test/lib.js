@@ -62,7 +62,7 @@ function cleanup() {
 
 // A deterministic stereo test signal as s16le bytes, written byte by byte so it is the same
 // on every CPU: tones, noise, full-scale extremes and a silent stretch.
-function testSignal(frames, seed = 1) {
+function testSignal(frames, seed = 1, quiet = false) {
     let x = seed >>> 0;
     const rand = () => {
         x ^= x << 13; x >>>= 0;
@@ -75,7 +75,8 @@ function testSignal(frames, seed = 1) {
         const t = i / 44100;
         let l = 9000 * Math.sin(2 * Math.PI * 220 * t) + 3000 * Math.sin(2 * Math.PI * 1234 * t) + 1500 * (rand() - 0.5);
         let r = 7000 * Math.sin(2 * Math.PI * 330 * t + 1) + 4000 * (rand() - 0.5);
-        if (i % 9973 < 40) { l = i % 2 ? 32767 : -32768; r = -l - 1; }  // extremes catch sign and byte-order slips
+        if (quiet) { l /= 16; r /= 16; } // compresses well: small ALAC packets
+        else if (i % 9973 < 40) { l = i % 2 ? 32767 : -32768; r = -l - 1; } // extremes catch sign and byte-order slips
         if (i % 44100 > 30000 && i % 44100 < 31000) { l = 0; r = 0; }   // silence
         if (i === 0) { l = 1234; r = -4321; }                           // sound from the very first frame
         buf.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(l))), i * 4);
@@ -122,6 +123,33 @@ function alacPackets(file) {
     };
 }
 
+// Stereo s16le as ALAC packets of `frameLength` frames, stored verbatim (ALAC's uncompressed
+// "escape" frames). The same size as what iPhones send (352 frames), and needs no encoder.
+function alacVerbatimPackets(s16le, frameLength = 352) {
+    const packets = [];
+    const total = s16le.length / 4;
+    for (let start = 0; start < total; start += frameLength) {
+        const n = Math.min(frameLength, total - start);
+        const partial = n < frameLength;
+        const bytes = Buffer.alloc(Math.ceil((3 + 4 + 12 + 4 + (partial ? 32 : 0) + n * 32 + 3) / 8));
+        let pos = 0;
+        const put = (value, bits) => {
+            for (let b = bits - 1; b >= 0; b--, pos++) {
+                if ((value >>> b) & 1) bytes[pos >> 3] |= 0x80 >> (pos & 7);
+            }
+        };
+        put(1, 3);                        // channel pair element
+        put(0, 4);                        // element instance
+        put(0, 12);                       // unused
+        put((partial ? 8 : 0) | 1, 4);    // partial frame flag, no shift, escape (verbatim)
+        if (partial) put(n, 32);
+        for (let i = 0; i < n * 2; i++) put(s16le.readInt16LE((start * 2 + i) * 2) & 0xffff, 16);
+        put(7, 3);                        // end
+        packets.push({ data: bytes, frames: n });
+    }
+    return packets;
+}
+
 // The SDP fmtp line AirPlay senders give for an ALAC setup (magic cookie): frame length,
 // version, bit depth, rice pb, mb, kb, channels, max run, max frame bytes, bit rate, rate.
 function fmtpFromCookie(cookie) {
@@ -131,4 +159,7 @@ function fmtpFromCookie(cookie) {
         c.readUInt32BE(12), c.readUInt32BE(16), c.readUInt32BE(20)].join(' ');
 }
 
-module.exports = { test, skip, run, has, tmpDir, cleanup, testSignal, wavFile, firstDiff, alacPackets, fmtpFromCookie };
+module.exports = {
+    test, skip, run, has, tmpDir, cleanup, testSignal, wavFile, firstDiff,
+    alacPackets, alacVerbatimPackets, fmtpFromCookie,
+};

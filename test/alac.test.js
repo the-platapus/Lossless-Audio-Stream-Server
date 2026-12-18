@@ -5,7 +5,7 @@ const assert = require('assert');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { test, skip, has, tmpDir, testSignal, wavFile, firstDiff, alacPackets } = require('./lib');
+const { test, skip, has, tmpDir, testSignal, wavFile, firstDiff, alacPackets, alacVerbatimPackets } = require('./lib');
 const { AlacDecoder } = require('../alac');
 const PCM = require('../pcm');
 
@@ -69,4 +69,12 @@ test('alac: mono decodes bit-exact to both channels', () => {
             assert.fail(`sample ${i}: got ${got.readInt16LE(i * 4)}/${got.readInt16LE(i * 4 + 2)}, want ${v}`);
         }
     }
+});
+
+test('alac: 352-frame verbatim packets, as AirPlay sends, decode exactly', () => {
+    const pcm = testSignal(44100 + 100, 6); // the last packet is partial
+    const dec = AlacDecoder.fromFmtp('96 352 0 16 40 10 14 2 255 0 0 44100');
+    const got = Buffer.concat(alacVerbatimPackets(pcm).map(p => PCM.toLE(dec.decode(p.data))));
+    const d = firstDiff(got, pcm);
+    assert.strictEqual(d, -1, `differs at byte ${d} (${got.length} vs ${pcm.length} bytes)`);
 });
