@@ -6,7 +6,8 @@
   "bin": "server.js",
   "scripts": {
     "start": "node server.js",
-    "build": "npx pkg . && npx rcedit the-platapus-audio-streamer-win.exe --set-icon favicon.ico"
+    "build": "npx pkg . && npx rcedit the-platapus-audio-streamer-win.exe --set-icon favicon.ico",
+    "test": "node test/run.js && node test/run.js --be-path"
   },
   "dependencies": {
     "express": "^4.18.2"

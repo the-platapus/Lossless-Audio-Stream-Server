@@ -26,6 +26,10 @@
     var PING_EVERY = 1000;
     var TICK_EVERY = 40;
 
+    // The server sends everything little-endian. Typed arrays use the CPU's byte order,
+    // so a big-endian machine (a PowerPC Mac, say) reads swapped copies instead.
+    var LITTLE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+
     var query = parseQuery(location.search);
     // Debug only: shift (ms) and skew (ppm) this page's clock, or play one channel,
     // to check the sync from a single machine.
@@ -206,9 +210,9 @@
     }
 
     function onChunk(buf) {
-        var playAt = new Float64Array(buf, 0, 1)[0];
-        var seq = new Uint32Array(buf, 8, 1)[0];
-        var head = new Uint16Array(buf, 12, 2);
+        var playAt = readLE(buf, 0, Float64Array, 8, 1, LITTLE)[0];
+        var seq = readLE(buf, 8, Uint32Array, 4, 1, LITTLE)[0];
+        var head = readLE(buf, 12, Uint16Array, 2, 2, LITTLE);
         var n = head[1];
         if (head[0] !== epoch) {
             queue = [];
@@ -220,7 +224,7 @@
         }
         lastSeq = seq;
         stats.chunks++;
-        queue.push({ seq: seq, playAt: playAt, pcm: new Int16Array(buf, 16, n * 2), n: n });
+        queue.push({ seq: seq, playAt: playAt, pcm: readLE(buf, 16, Int16Array, 2, n * 2, LITTLE), n: n });
         tick();
     }
 
@@ -434,6 +438,17 @@
     }
 
     function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+    // count little-endian values of size bytes at off in ArrayBuffer buf, as a Type.
+    // On little-endian CPUs this is a plain view; otherwise each value's bytes are reversed.
+    function readLE(buf, off, Type, size, count, little) {
+        if (little) return new Type(buf, off, count);
+        var src = new Uint8Array(buf, off, size * count), dst = new Uint8Array(size * count);
+        for (var i = 0; i < size * count; i += size) {
+            for (var b = 0; b < size; b++) dst[i + b] = src[i + size - 1 - b];
+        }
+        return new Type(dst.buffer);
+    }
 
     function parseQuery(s) {
         var out = {}, parts = (s || '').replace(/^\?/, '').split('&');
