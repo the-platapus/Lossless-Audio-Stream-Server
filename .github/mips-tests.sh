@@ -3,14 +3,15 @@
 #
 # On some runner hosts, Node.js for mips64el crashes under QEMU as it starts (signal 11, before
 # any of our code runs). The same host crashes every time and others never do, whichever QEMU
-# version. So first find a way Node starts on this host, then run the tests that way. A test
-# that fails still fails the job; only a Node that can't start at all is let through, with a
-# warning.
+# version, with or without V8's JIT. Making QEMU reserve the guest's address space up front
+# (QEMU_RESERVED_VA) fixed it on an Intel Xeon 6973P-C host that always crashed. So find a way
+# Node starts on this host, then run the tests that way. A test that fails still fails the
+# job; only a Node that can't start at all is let through, with a warning.
 cd /mnt || exit 1
 echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)"
 
-for way in "node" "node --jitless" "node --single-threaded" "taskset -c 0 node" "setarch -R node" \
-           "env QEMU_RESERVED_VA=0x10000000000 node" \
+for way in "node" "env QEMU_RESERVED_VA=0x10000000000 node" \
+           "node --jitless" "taskset -c 0 node" "setarch -R node" \
            "env QEMU_CPU=Loongson-3A4000 node" "env QEMU_CPU=MIPS64R2-generic node"; do
     out=$(timeout 120 $way -e "console.log('ok')" 2> /dev/null); code=$?
     if [ $code -eq 0 ] && [ "$out" = ok ]; then

@@ -400,6 +400,8 @@ No extra installs needed; tests that need FFmpeg skip themselves without it. The
 - **Natively** on Linux (x64 and arm64), macOS (Apple Silicon) and Windows (x64 and Arm), and on Node.js 12, 18 and 20.
 - **Under QEMU emulation** on armv7, mipsel, mips64el, riscv64, i386, ppc64le and s390x. s390x is big-endian, so it's the real test of the byte-order handling.
 
+On some PCs, Node.js for mips64el crashes under QEMU before it runs anything. Setting `QEMU_RESERVED_VA=0x10000000000` fixes that; [`.github/mips-tests.sh`](.github/mips-tests.sh) tries it when needed.
+
 ## Building the executables
 
 ```bash
