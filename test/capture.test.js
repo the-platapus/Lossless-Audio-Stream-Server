@@ -83,3 +83,13 @@ test('capture: Synced Mode adds the low-latency option for its driver only', () 
     assert.deepStrictEqual(at('alsa', 'pulse'), ['-f', 'alsa', '-i', 'pulse']); // ALSA's PulseAudio plugin: no pulse options
     assert.deepStrictEqual(at('avfoundation', 'BlackHole 2ch'), ['-f', 'avfoundation', '-i', ':BlackHole 2ch']);
 });
+
+test('capture: a config from another system counts as unusable', () => {
+    const linux = new Set(['alsa', 'pulse', 'lavfi']);
+    const windowsConfig = ['-f', 'dshow', '-i', 'audio=Line In (High Definition Audio Device)', '-c:a', 'aac', 'pipe:1'];
+    assert.strictEqual(capture.configuredDriver(windowsConfig), 'dshow');
+    assert.strictEqual(capture.inputUsable(windowsConfig, linux), false);
+    assert.strictEqual(capture.inputUsable(capture.withInput(windowsConfig, 'pulse', 'default'), linux), true);
+    assert.strictEqual(capture.inputUsable(windowsConfig, null), true); // FFmpeg missing: can't tell
+    assert.strictEqual(capture.inputUsable(['-c:a', 'aac', 'pipe:1'], linux), true); // no capture half
+});

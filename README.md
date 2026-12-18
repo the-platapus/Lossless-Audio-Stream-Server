@@ -310,7 +310,7 @@ Open that address on your device. The player starts by itself; tap play if it do
 
 Open **Audio Settings** from the player page (`/settings.html`), pick your input under **Audio Input Device** and tap **Set Device**. The next listener gets the new input; until an input is set, `/stream` answers "No audio input selected."
 
-Everything is stored in `config.json`, next to `server.js` (or the executable). The repo ships one set to `Line In (High Definition Audio Device)`, a Windows device; on macOS and Linux, pick your own device on the Settings page and it switches to that system's driver. If `config.json` is missing, the server writes the defaults when it starts, with the capture driver for that system (`dshow`, `avfoundation`, `pulse`, `alsa` or `oss`). On Windows:
+Everything is stored in `config.json`, next to `server.js` (or the executable). The repo ships one set to `Line In (High Definition Audio Device)`, a Windows device. On macOS and Linux the server treats it as no input (AirPlay still works) and says so in the console; pick your own device on the Settings page and it switches to that system's driver. If `config.json` is missing, the server writes the defaults when it starts, with the capture driver for that system (`dshow`, `avfoundation`, `pulse`, `alsa` or `oss`). On Windows:
 
 ```json
 {

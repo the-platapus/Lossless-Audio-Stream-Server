@@ -64,13 +64,18 @@ function saveConfig(config) {
         return;
     }
     const args = loadConfig().ffmpeg || [];
-    const f = args.indexOf('-f');
-    const configured = f !== -1 && f < args.indexOf('-i') ? args[f + 1] : null;
-    const drivers = capture.ffmpegInputDrivers();
-    if (configured && drivers && !drivers.has(configured)) {
-        log(`❗ config.json captures with "${configured}", which this FFmpeg doesn't have. Pick a device on the Settings page to switch to "${CAPTURE_DRIVER}".`);
+    if (!capture.inputUsable(args)) {
+        log(`❗ config.json captures with "${capture.configuredDriver(args)}", which this FFmpeg doesn't have, so there's no input until you pick a device on the Settings page (it switches to "${CAPTURE_DRIVER}"). AirPlay works meanwhile.`);
     }
 })();
+
+// The config as /stream and Synced Mode see it: a device this FFmpeg can't open counts as
+// none, so AirPlay stays the input instead of an FFmpeg that fails over and over.
+function captureConfig() {
+    const config = loadConfig();
+    if (config.selectedDevice && !capture.inputUsable(config.ffmpeg || [])) config.selectedDevice = null;
+    return config;
+}
 
 
 // APIs
@@ -131,7 +136,7 @@ function streamPlan(config) {
 }
 
 function startStreamEncoder(client) {
-    const plan = streamPlan(loadConfig());
+    const plan = streamPlan(captureConfig());
     if (!plan) {
         client.res.end();
         return;
@@ -168,7 +173,7 @@ function stopStreamEncoder(client) {
 }
 
 app.get("/stream", (req, res) => {
-    const plan = streamPlan(loadConfig());
+    const plan = streamPlan(captureConfig());
     if (!plan) return res.status(400).send("No audio input selected.");
 
     res.setHeader("Content-Type", "audio/aac");
@@ -191,7 +196,7 @@ app.get("/stream", (req, res) => {
 // AAC (ADTS) output carries on seamlessly across the swap.
 airplay.on('change', () => {
     for (const client of streamClients) {
-        const plan = streamPlan(loadConfig());
+        const plan = streamPlan(captureConfig());
         if (!client.enc || (plan && plan.airplay === client.enc.airplay)) continue;
         stopStreamEncoder(client);
         startStreamEncoder(client);
@@ -246,7 +251,7 @@ const server = app.listen(PORT, () => {
 });
 
 // Synced mode: shared capture and clock sync over WebSocket at /sync
-const syncHub = new SyncHub({ loadConfig, log, airplay });
+const syncHub = new SyncHub({ loadConfig: captureConfig, log, airplay });
 syncHub.attach(server);
 process.on('exit', () => syncHub.stopCapture());
 

@@ -127,16 +127,30 @@ async function listDevices(driver) {
 }
 
 let detected = null;
-// The driver for this machine, worked out once.
+// The driver for this machine and FFmpeg's input drivers (null without FFmpeg), worked out once.
 function detectDriver() {
     if (!detected) {
         const drivers = ffmpegInputDrivers();
-        detected = { driver: chooseDriver(os.platform(), drivers), ffmpeg: !!drivers };
+        detected = { driver: chooseDriver(os.platform(), drivers), ffmpeg: !!drivers, drivers };
     }
     return detected;
 }
 
+// The driver FFmpeg arguments capture with ("-f <driver>" before "-i"), or null.
+function configuredDriver(args) {
+    const f = args.indexOf('-f');
+    const i = args.indexOf('-i');
+    return f !== -1 && i !== -1 && f < i ? args[f + 1] : null;
+}
+
+// Whether this FFmpeg can open what `args` capture from. A config from another system (the
+// repo's Windows one on Linux, say) can't. True when it's unknown.
+function inputUsable(args, drivers = detectDriver().drivers) {
+    const driver = configuredDriver(args);
+    return !driver || !drivers || drivers.has(driver);
+}
+
 module.exports = {
-    chooseDriver, inputFor, inputArgs, withInput, listDevices, detectDriver,
+    chooseDriver, inputFor, inputArgs, withInput, listDevices, detectDriver, configuredDriver, inputUsable,
     parseSources, parseListDevices, pulseRunning, ffmpegInputDrivers,
 };
