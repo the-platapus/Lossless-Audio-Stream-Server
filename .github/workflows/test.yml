@@ -94,4 +94,8 @@ jobs:
       - name: Tests
         run: |
           sudo mount --bind "$PWD" /srv/root/mnt
-          sudo chroot /srv/root sh -c 'cd /mnt && echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)" && node test/run.js'
+          # V8 under QEMU's MIPS emulation now and then crashes on start (signal 11, before any
+          # test runs); try once more then. Test failures (exit 1) aren't retried.
+          sudo chroot /srv/root sh -c 'cd /mnt && echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)"
+            node test/run.js; code=$?
+            if [ $code -gt 128 ]; then echo "Node crashed under QEMU (exit $code); once more:"; node test/run.js; else exit $code; fi'
