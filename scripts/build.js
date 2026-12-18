@@ -34,29 +34,45 @@ function outputName(key) {
     return `${pkgJson.name}-${key}${key.startsWith('win') ? '.exe' : ''}`;
 }
 
-function build(key) {
+// Windows: the icon and name shown in Explorer go on pkg's base Node.js binary *before* the
+// app is packed onto it. Editing the finished .exe moves pkg's payload and breaks it.
+async function windowsBase(target) {
+    const [, nodeRange, platform, arch] = target.match(/^(node\d+)-(win)-(\w+)$/);
+    const { need } = require(path.join(root, 'node_modules', '@yao-pkg', 'pkg-fetch'));
+    const base = await need({ nodeRange, platform, arch });
+    const out = path.join(root, 'dist', `.base-${target}.exe`);
+    const v = pkgJson.version.split('.').concat(['0', '0', '0']).slice(0, 4).join('.');
+    execFileSync(process.execPath, [bin('resedit-cli', 'resedit'), base, out, '--ignore-signed',
+        '--icon', `1,${path.join(root, 'favicon.ico')}`,
+        '--product-name', 'Lossless Audio Stream Server',
+        '--file-description', 'Lossless Audio Stream Server',
+        '--original-filename', `${pkgJson.name}.exe`,
+        '--file-version', v, '--product-version', v], { cwd: root, stdio: 'inherit' });
+    return out;
+}
+
+async function build(key) {
     const target = TARGETS[key];
     if (!target) throw new Error(`Unknown target "${key}". Known: ${Object.keys(TARGETS).join(', ')}`);
     const out = path.join(root, 'dist', outputName(key));
     console.log(`\n== ${key} (${target}) -> ${path.relative(root, out)}`);
+    const env = { ...process.env };
+    if (key.startsWith('win')) env.PKG_NODE_PATH = await windowsBase(target);
     execFileSync(process.execPath, [bin('@yao-pkg/pkg', 'pkg'), '.', '--targets', target, '--output', out,
-        '--no-bytecode', '--public-packages', '*', '--public'], { cwd: root, stdio: 'inherit' });
-    if (key.startsWith('win')) {
-        // The icon and name in Explorer. resedit keeps pkg's payload intact (rcedit can break it).
-        const v = pkgJson.version.split('.').concat(['0', '0', '0']).slice(0, 4).join('.');
-        execFileSync(process.execPath, [bin('resedit-cli', 'resedit'), out, out,
-            '--icon', `1,${path.join(root, 'favicon.ico')}`,
-            '--product-name', 'Lossless Audio Stream Server',
-            '--file-description', 'Lossless Audio Stream Server',
-            '--file-version', v, '--product-version', v], { cwd: root, stdio: 'inherit' });
-    }
+        '--no-bytecode', '--public-packages', '*', '--public'], { cwd: root, stdio: 'inherit', env });
+    if (env.PKG_NODE_PATH) fs.unlinkSync(env.PKG_NODE_PATH);
     return out;
 }
 
 if (require.main === module) {
     const keys = process.argv.slice(2);
     fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
-    for (const key of keys.length ? keys : Object.keys(TARGETS)) build(key);
+    (async () => {
+        for (const key of keys.length ? keys : Object.keys(TARGETS)) await build(key);
+    })().catch(err => {
+        console.error(err && err.message ? err.message : err);
+        process.exit(1);
+    });
 }
 
 module.exports = { TARGETS, outputName, build };
