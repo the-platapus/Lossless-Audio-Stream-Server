@@ -196,13 +196,26 @@ Settings go in `config.json`:
 
 Restart the server after changing these.
 
+### Status chimes
+
+When a sender connects, a short rising two-note chime plays through every listener. When another sender takes over, the rising chime plays again. When the sender leaves, a falling chime plays. They're mixed into the shared stream about 0.3 s after the event, after any input switch, so browsers in Synced Mode and Cast speakers all hear them together. The normal `/stream` doesn't get them. Apart from the moment a chime plays, the audio stays untouched.
+
+```json
+"chimes": { "enabled": true, "volume": 0.25 }
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Set to `false` for no chimes. |
+| `volume` | `0.25` | Chime peak level, 0 to 1 of full scale. It's added on top of whatever is playing. |
+
 Things to know:
 
-- **Unencrypted only, for now.** Encrypted AirPlay needs the AirPort Express's private key, which isn't included yet. Without it the server offers only unencrypted AirPlay. Whether current iPhones accept that hasn't been tried.
+- **Encrypted like an AirPort Express.** Senders usually encrypt audio to the AirPort Express's key and check that the speaker can sign their challenge with it. The server carries that key, public since 2011 and used by every open-source AirPlay receiver (this copy comes from shairport-sync), so encrypted and unencrypted senders both work.
 - **Firewall.** Senders must reach TCP 6161 and the server's UDP ports. On Windows, allow Node (or the executable) when asked. Discovery uses UDP 5353.
 - **Original AirPlay, not AirPlay 2.** Senders can pick it as their one speaker, but not group it with other AirPlay 2 speakers.
 - **44.1 kHz in.** AirPlay is always 44.1 kHz. If `sync.rate` is something else, Synced Mode resamples it with FFmpeg.
-- **Testing so far.** Tested on Linux with PipeWire's AirPlay sender and with a test sender that sends a file untouched. Through the test sender, PCM and ALAC both arrived bit-exact, and played within 0.5 ms of when the sender asked. With 5% of packets dropped, every one was sent again and the audio stayed bit-exact. Pause and resume, sender volume, track names, and a second sender taking over all worked. PipeWire's sync messages are a few ms uneven, so playback ran up to about 5 ms early for the first half-minute. It hasn't been tried with Apple devices or on Windows yet.
+- **Testing so far.** Tested on Linux with PipeWire's AirPlay sender and with a test sender that sends a file untouched, both with and without encryption. Through the test sender, PCM and ALAC both arrived bit-exact, and played within 0.5 ms of when the sender asked. With 5% of packets dropped, every one was sent again and the audio stayed bit-exact. Pause and resume, sender volume, track names, a second sender taking over, and the chimes all worked. PipeWire's sync messages are a few ms uneven, so playback ran up to about 5 ms early for the first half-minute. It hasn't been tried with Apple devices or on Windows yet.
 
 ## Requirements
 
@@ -303,7 +316,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 - **Debug logs, the arguments box and Reset Config fail.** The `/logs`, `/ffmpeg-args` and `/reset-config` handlers are written as `(res)` instead of `(req, res)`. To reset, stop the server, delete `config.json` and start it again.
 - **Synced mode stops when an iPhone or iPod locks.** iOS suspends Web Audio when the screen turns off, so keep the screen on. iPhones also mute Web Audio in silent mode. The normal stream keeps playing in both cases.
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
-- **AirPlay hasn't been tried with Apple devices yet**, and offers only unencrypted AirPlay until the AirPort key is added.
+- **AirPlay hasn't been tried with Apple devices yet**, only with PipeWire's AirPlay sender and a test sender.
 - **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
 - **Capture only works on Windows for now.** Devices are listed through DirectShow. On any other system `/set-ffmpeg` picks `avfoundation` (macOS only), because `os.platform() === "darwin"||"linux"` is always true.
 
@@ -325,6 +338,7 @@ This runs [pkg](https://github.com/vercel/pkg) for Windows, Linux and macOS (Nod
 | `cast-protocol.js` | Google Cast discovery (mDNS) and the Cast v2 connection |
 | `airplay.js` | AirPlay input: mDNS announcement, RTSP, RTP, timing, and the paced PCM output |
 | `alac.js` | Apple Lossless decoder, ported from Apple's reference code |
+| `chimes.js` | The status chimes and how they're mixed into the stream |
 | `public/index.html` | The player page, iOS 6 style |
 | `public/sync.html`, `public/sync-client.js` | The synced player (ES5, for old browsers) |
 | `public/speakers.html` | The Cast speakers page (ES5) |

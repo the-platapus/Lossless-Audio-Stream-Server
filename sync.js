@@ -8,6 +8,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { performance } = require('perf_hooks');
 const { AIRPLAY_RATE, AIRPLAY_CHANNELS } = require('./airplay');
+const { chimeSettings, renderChime, mixChime } = require('./chimes');
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const HEADER_BYTES = 16;            // Float64 playAt (ms), Uint32 seq, Uint16 epoch, Uint16 frames
@@ -20,6 +21,7 @@ const CLIENT_TIMEOUT_MS = 15000;    // drop clients that stop pinging (a locked 
 const IDLE_STOP_MS = 5000;          // stop capturing this long after the last client leaves
 const MAX_BACKLOG_MS = 2000;        // stop feeding a client whose socket falls this far behind
 const MAX_MESSAGE_BYTES = 64 * 1024;
+const CHIME_LEAD_S = 0.3;           // leave listeners time to restart after an input switch
 
 const now = () => performance.now();
 
@@ -82,7 +84,11 @@ class SyncHub {
         this.epoch = 0;
         this.ring = [];
         this.idleTimer = null;
-        if (this.airplay) this.airplay.on('change', () => this.onSourceChange());
+        this.chimes = [];           // { at: stream frame, pcm: Float32Array } waiting to be mixed in
+        if (this.airplay) {
+            this.airplay.on('change', () => this.onSourceChange());
+            this.airplay.on('takeover', () => this.chime('connected'));
+        }
     }
 
     attach(server) {
@@ -284,6 +290,7 @@ class SyncHub {
         this.lagWindow = [];
         this.pending = Buffer.alloc(0);
         this.ring = [];
+        this.chimes = [];
         const cap = { kind: src.kind, stop: null };
         this.capture = cap;
         const label = src.kind === 'airplay' ? 'AirPlay' : 'capture';
@@ -341,17 +348,30 @@ class SyncHub {
         this.log(message || '⏹️ Synced capture stopped, nobody is listening.');
     }
 
-    // An AirPlay sender connected or left: switch inputs. Listeners see a new epoch and
-    // restart cleanly on the new stream.
+    // An AirPlay sender connected or left: switch inputs if need be (listeners see a new
+    // epoch and restart cleanly on the new stream), then chime.
     onSourceChange() {
         if (!this.capture) return;
         const config = this.loadConfig();
         const src = this.chooseSource(config, syncSettings(config));
-        if (src && src.kind === this.capture.kind) return;
-        this.stopCapture(src
-            ? `🔀 Synced Mode switching to ${src.kind === 'airplay' ? 'AirPlay' : 'the capture input'}.`
-            : '⏹️ Synced capture stopped, no input left.');
-        if (src && this.listeners) this.startCapture();
+        if (!src || src.kind !== this.capture.kind) {
+            this.stopCapture(src
+                ? `🔀 Synced Mode switching to ${src.kind === 'airplay' ? 'AirPlay' : 'the capture input'}.`
+                : '⏹️ Synced capture stopped, no input left.');
+            if (src && this.listeners) this.startCapture();
+        }
+        this.chime(this.airplay && this.airplay.active ? 'connected' : 'disconnected');
+    }
+
+    // Mix a status chime into the stream a moment from now.
+    chime(name) {
+        if (!this.capture || !this.settings) return;
+        const cfg = chimeSettings(this.loadConfig());
+        if (!cfg.enabled || cfg.volume <= 0) return;
+        const pcm = renderChime(name, this.settings.rate, cfg.volume);
+        if (!pcm) return;
+        const at = (this.seq + 1) * this.settings.chunkFrames + Math.round(this.settings.rate * CHIME_LEAD_S);
+        this.chimes.push({ at, pcm });
     }
 
     onPcm(cap, data) {
@@ -402,6 +422,9 @@ class SyncHub {
         payload.writeUInt16LE(this.epoch, 12);
         payload.writeUInt16LE(chunkFrames, 14);
         pcm.copy(payload, HEADER_BYTES);
+        if (this.chimes.length) {
+            this.chimes = this.chimes.filter(c => !mixChime(c.pcm, c.at, payload, HEADER_BYTES, k * chunkFrames, chunkFrames));
+        }
         const frame = wsFrame(0x2, payload);
         const chunk = { playAt, seq: k, epoch: this.epoch, frames: chunkFrames, pcm: payload.subarray(HEADER_BYTES), frame };
 
