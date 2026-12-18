@@ -225,7 +225,7 @@ Things to know:
 - **Firewall.** Senders must reach TCP 6161 and the server's UDP ports. On Windows, allow Node (or the executable) when asked. Discovery uses UDP 5353.
 - **Original AirPlay, not AirPlay 2.** Senders can pick it as their one speaker, but not group it with other AirPlay 2 speakers.
 - **44.1 kHz in.** AirPlay is always 44.1 kHz. If `sync.rate` is something else, Synced Mode resamples it with FFmpeg.
-- **Testing so far.** Tested on Linux with PipeWire's AirPlay sender and with a test sender that sends a file untouched, both with and without encryption. Through the test sender, PCM and ALAC both arrived bit-exact, and played within 0.5 ms of when the sender asked. With 5% of packets dropped, every one was sent again and the audio stayed bit-exact. Pause and resume, sender volume, track names, a second sender taking over, and every chime, error chimes included, all worked. PipeWire's sync messages are a few ms uneven, so playback ran up to about 5 ms early for the first half-minute. It hasn't been tried with Apple devices or on Windows yet.
+- **Testing so far.** Tested on Linux with PipeWire's AirPlay sender and with a test sender that sends a file untouched, both with and without encryption. Through the test sender, PCM and ALAC both arrived bit-exact, and played within 0.5 ms of when the sender asked. With 5% of packets dropped, every one was sent again and the audio stayed bit-exact. Pause and resume, sender volume, track names, a second sender taking over, and every chime, error chimes included, all worked. PipeWire's sync messages are a few ms uneven, so playback ran up to about 5 ms early for the first half-minute. An iPhone has since played through it to a Galaxy S3 (stock firmware, Chrome) in Synced Mode. It hasn't been tried on Windows yet.
 
 ## Requirements
 
@@ -326,7 +326,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 - **Debug logs, the arguments box and Reset Config fail.** The `/logs`, `/ffmpeg-args` and `/reset-config` handlers are written as `(res)` instead of `(req, res)`. To reset, stop the server, delete `config.json` and start it again.
 - **Synced mode stops when an iPhone or iPod locks.** iOS suspends Web Audio when the screen turns off, so keep the screen on. iPhones also mute Web Audio in silent mode. The normal stream keeps playing in both cases.
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
-- **AirPlay hasn't been tried with Apple devices yet**, only with PipeWire's AirPlay sender and a test sender.
+- **AirPlay has only been tried with one iPhone so far**, playing to one listener, a Galaxy S3 in Chrome.
 - **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
 - **Capture only works on Windows for now.** Devices are listed through DirectShow. On any other system `/set-ffmpeg` picks `avfoundation` (macOS only), because `os.platform() === "darwin"||"linux"` is always true.
 
