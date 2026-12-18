@@ -639,6 +639,7 @@ class AirPlayReceiver extends EventEmitter {
         this.ticker = null;
         this.wasPlaying = false;
         this.stale = new Set();     // ip:port of senders just replaced, still sending for a moment
+        this.lastGain = 1;          // the last sender's volume, for the chime after it leaves
     }
 
     get enabled() {
@@ -912,6 +913,7 @@ class AirPlayReceiver extends EventEmitter {
         s.stop();
         this.session = null;
         s.recording = false;
+        this.lastGain = this.targetGain(s);
         if (quiet) return;
         if (why) this.log(`📱 AirPlay: ${s.sender} ${why}.`);
         this.emit('change');
@@ -933,6 +935,11 @@ class AirPlayReceiver extends EventEmitter {
     lead(t) {
         if (!this.leadCache || t - this.leadCache.at > 3000) this.leadCache = { at: t, ms: this.leadMs() };
         return this.leadCache.ms;
+    }
+
+    // The volume the sender has the stream at, 0 to 1.
+    streamGain() {
+        return this.session ? this.targetGain(this.session) : this.lastGain;
     }
 
     targetGain(s) {

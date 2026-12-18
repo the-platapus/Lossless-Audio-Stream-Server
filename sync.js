@@ -84,7 +84,7 @@ class SyncHub {
         this.epoch = 0;
         this.ring = [];
         this.idleTimer = null;
-        this.chimes = [];           // { at: stream frame, pcm: Float32Array } waiting to be mixed in
+        this.chimes = [];           // { at: stream frame, pcm, volume, gain } waiting to be mixed in
         if (this.airplay) {
             this.airplay.on('change', () => this.onSourceChange());
             this.airplay.on('takeover', () => this.chime('connected'));
@@ -368,10 +368,17 @@ class SyncHub {
         if (!this.capture || !this.settings) return;
         const cfg = chimeSettings(this.loadConfig());
         if (!cfg.enabled || cfg.volume <= 0) return;
-        const pcm = renderChime(name, this.settings.rate, cfg.volume);
+        const pcm = renderChime(name, this.settings.rate);
         if (!pcm) return;
         const at = (this.seq + 1) * this.settings.chunkFrames + Math.round(this.settings.rate * CHIME_LEAD_S);
-        this.chimes.push({ at, pcm });
+        this.chimes.push({ at, pcm, volume: cfg.volume, gain: null });
+    }
+
+    // How loud the stream is turned up, 0 to 1: the AirPlay sender's volume while AirPlay is
+    // the input (the last sender's, once it has left), else full.
+    streamGain() {
+        if (this.capture && this.capture.kind === 'airplay' && this.airplay) return this.airplay.streamGain();
+        return 1;
     }
 
     onPcm(cap, data) {
@@ -423,7 +430,14 @@ class SyncHub {
         payload.writeUInt16LE(chunkFrames, 14);
         pcm.copy(payload, HEADER_BYTES);
         if (this.chimes.length) {
-            this.chimes = this.chimes.filter(c => !mixChime(c.pcm, c.at, payload, HEADER_BYTES, k * chunkFrames, chunkFrames));
+            const start = k * chunkFrames;
+            this.chimes = this.chimes.filter(c => {
+                if (c.at >= start + chunkFrames) return true;
+                // Level is set when the chime starts, so a sender's volume, sent just after it
+                // connects, counts.
+                if (c.gain === null) c.gain = c.volume * this.streamGain();
+                return !mixChime(c.pcm, c.at, c.gain, payload, HEADER_BYTES, start, chunkFrames);
+            });
         }
         const frame = wsFrame(0x2, payload);
         const chunk = { playAt, seq: k, epoch: this.epoch, frames: chunkFrames, pcm: payload.subarray(HEADER_BYTES), frame };

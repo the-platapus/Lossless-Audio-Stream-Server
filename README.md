@@ -198,16 +198,16 @@ Restart the server after changing these.
 
 ### Status chimes
 
-When a sender connects, a short rising two-note chime plays through every listener. When another sender takes over, the rising chime plays again. When the sender leaves, a falling chime plays. They're mixed into the shared stream about 0.3 s after the event, after any input switch, so browsers in Synced Mode and Cast speakers all hear them together. The normal `/stream` doesn't get them. Apart from the moment a chime plays, the audio stays untouched.
+When a sender connects, a soft C major chord plays through every listener, arpeggiated upward (C, E, G). When another sender takes over, it plays again. When the sender leaves, the same chord plays downward (G, E, C). Chimes play at half the stream's volume: they follow the sender's volume slider, and once the sender has left they keep its last setting. When the capture input plays, which has no volume control, they peak at half of full scale. They're mixed into the shared stream about 0.3 s after the event, after any input switch, so browsers in Synced Mode and Cast speakers all hear them together. The normal `/stream` doesn't get them. Apart from the moment a chime plays, the audio stays untouched.
 
 ```json
-"chimes": { "enabled": true, "volume": 0.25 }
+"chimes": { "enabled": true, "volume": 0.5 }
 ```
 
 | Key | Default | What it does |
 |---|---|---|
 | `enabled` | `true` | Set to `false` for no chimes. |
-| `volume` | `0.25` | Chime peak level, 0 to 1 of full scale. It's added on top of whatever is playing. |
+| `volume` | `0.5` | Chime peak level as a share of the stream's volume, 0 to 1. It's added on top of whatever is playing. |
 
 Things to know:
 
