@@ -1,12 +1,12 @@
 const express = require('express');
 const { spawn } = require('child_process');
-const { PassThrough } = require('stream');
 const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
-const { SyncHub } = require('./sync');
+const { SyncHub, syncSettings } = require('./sync');
 const { CastManager } = require('./cast');
+const { AirPlayReceiver, AIRPLAY_RATE, AIRPLAY_CHANNELS } = require('./airplay');
 
 const app = express();
 const PORT = 6160;
@@ -113,30 +113,96 @@ app.post("/set-ffmpeg", (req, res) => {
     res.redirect("/settings.html");
 });
 
+// AirPlay input: phones and Macs can play to the server, which passes it on to listeners.
+const airplay = new AirPlayReceiver({ loadConfig, log, leadMs: () => syncSettings(loadConfig()).delayMs });
+airplay.start();
+
+app.get("/airplay/status", (req, res) => res.json(airplay.status()));
+
 // Stream route
+const streamClients = new Set();
+
+// FFmpeg arguments for /stream: the configured device, or AirPlay (fed through stdin) while
+// a sender is connected or when no device is set. The output half of config.ffmpeg is kept.
+function streamPlan(config) {
+    const args = config.ffmpeg || [];
+    if (airplay.enabled && (airplay.active || !config.selectedDevice)) {
+        const i = args.indexOf('-i');
+        const output = i === -1 ? args : args.slice(i + 2);
+        return {
+            airplay: true,
+            args: ['-f', 's16le', '-ar', String(AIRPLAY_RATE), '-ac', String(AIRPLAY_CHANNELS), '-i', 'pipe:0', ...output],
+        };
+    }
+    return config.selectedDevice ? { airplay: false, args } : null;
+}
+
+function startStreamEncoder(client) {
+    const plan = streamPlan(loadConfig());
+    if (!plan) {
+        client.res.end();
+        return;
+    }
+    const ff = spawn("ffmpeg", plan.args);
+    const enc = { ff, airplay: plan.airplay, sink: null };
+    client.enc = enc;
+    if (plan.airplay) {
+        enc.sink = data => { if (ff.stdin.writable) ff.stdin.write(data); };
+        ff.stdin.on('error', () => {});
+        airplay.addSink(enc.sink);
+    }
+    ff.stdout.on('data', data => { if (client.enc === enc) client.res.write(data); });
+    ff.stderr.on("data", data => {
+        const msg = data.toString();
+        if (msg.toLowerCase().includes("error")) log(`❗ FFmpeg: ${msg}`);
+    });
+    ff.on('error', err => log(`❗ Could not start FFmpeg: ${err.message}`));
+    ff.on('close', () => {
+        if (enc.sink) airplay.removeSink(enc.sink);
+        if (client.enc === enc && !client.closed) {
+            streamClients.delete(client);
+            client.res.end();
+        }
+    });
+}
+
+function stopStreamEncoder(client) {
+    const enc = client.enc;
+    client.enc = null;
+    if (!enc) return;
+    if (enc.sink) airplay.removeSink(enc.sink);
+    enc.ff.kill('SIGINT');
+}
+
 app.get("/stream", (req, res) => {
-    const config = loadConfig();
-    if (!config.selectedDevice) return res.status(400).send("No audio input selected.");
+    const plan = streamPlan(loadConfig());
+    if (!plan) return res.status(400).send("No audio input selected.");
 
     res.setHeader("Content-Type", "audio/aac");
     res.setHeader("Connection", "keep-alive");
 
-    const pass = new PassThrough();
-    const ffmpeg = spawn("ffmpeg", config.ffmpeg);
-
-    log("🔊 FFmpeg streaming started...");
-
-    ffmpeg.stdout.pipe(pass).pipe(res);
-
-    ffmpeg.stderr.on("data", data => {
-        const msg = data.toString();
-        if (msg.toLowerCase().includes("error")) log(`❗ FFmpeg: ${msg}`);
-    });
+    const client = { res, enc: null, closed: false };
+    streamClients.add(client);
+    startStreamEncoder(client);
+    log(`🔊 FFmpeg streaming started${plan.airplay ? ' from AirPlay' : ''}...`);
 
     req.on("close", () => {
+        client.closed = true;
+        streamClients.delete(client);
         log("❌ Client disconnected, killing FFmpeg.");
-        ffmpeg.kill('SIGINT');
+        stopStreamEncoder(client);
     });
+});
+
+// A sender connected or left: swap each stream's encoder onto the new input. The default
+// AAC (ADTS) output carries on seamlessly across the swap.
+airplay.on('change', () => {
+    for (const client of streamClients) {
+        const plan = streamPlan(loadConfig());
+        if (!client.enc || (plan && plan.airplay === client.enc.airplay)) continue;
+        stopStreamEncoder(client);
+        startStreamEncoder(client);
+    }
 });
 
 // Log endpoint
@@ -186,7 +252,7 @@ const server = app.listen(PORT, () => {
 });
 
 // Synced mode: shared capture and clock sync over WebSocket at /sync
-const syncHub = new SyncHub({ loadConfig, log });
+const syncHub = new SyncHub({ loadConfig, log, airplay });
 syncHub.attach(server);
 process.on('exit', () => syncHub.stopCapture());
 

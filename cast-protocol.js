@@ -292,6 +292,8 @@ class CastChannel extends EventEmitter {
 }
 
 module.exports = {
+    encodeName,
+    readName,
     discover,
     CastChannel,
     NS_CONN,

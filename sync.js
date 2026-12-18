@@ -7,6 +7,7 @@
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { performance } = require('perf_hooks');
+const { AIRPLAY_RATE, AIRPLAY_CHANNELS } = require('./airplay');
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const HEADER_BYTES = 16;            // Float64 playAt (ms), Uint32 seq, Uint16 epoch, Uint16 frames
@@ -70,16 +71,18 @@ function wsFrame(opcode, payload) {
 }
 
 class SyncHub {
-    constructor({ loadConfig, log }) {
+    constructor({ loadConfig, log, airplay }) {
         this.loadConfig = loadConfig;
         this.log = log;
+        this.airplay = airplay || null;
         this.clients = new Set();
         this.taps = new Set();      // in-process listeners such as Cast speakers
-        this.ffmpeg = null;
+        this.capture = null;        // { kind: 'device' | 'airplay', stop() }
         this.settings = null;
         this.epoch = 0;
         this.ring = [];
         this.idleTimer = null;
+        if (this.airplay) this.airplay.on('change', () => this.onSourceChange());
     }
 
     attach(server) {
@@ -117,7 +120,7 @@ class SyncHub {
         this.log(`🔗 Synced listener joined: ${client.addr} (${this.clients.size} listening)`);
 
         this.cancelIdleStop();
-        if (!this.ffmpeg && !this.startCapture()) {
+        if (!this.capture && !this.startCapture()) {
             this.sendText(client, JSON.stringify({ type: 'error', message: 'No audio input selected.' }));
             this.drop(client, true);
             return;
@@ -218,7 +221,7 @@ class SyncHub {
     addTap(fn) {
         this.taps.add(fn);
         this.cancelIdleStop();
-        if (!this.ffmpeg && !this.startCapture()) {
+        if (!this.capture && !this.startCapture()) {
             this.taps.delete(fn);
             return false;
         }
@@ -243,7 +246,7 @@ class SyncHub {
     }
 
     idleCheck() {
-        if (this.listeners === 0 && this.ffmpeg) {
+        if (this.listeners === 0 && this.capture) {
             clearTimeout(this.idleTimer);
             this.idleTimer = setTimeout(() => {
                 if (this.listeners === 0) this.stopCapture();
@@ -258,15 +261,22 @@ class SyncHub {
         }
     }
 
+    // AirPlay while a sender is connected (or when there's no other input), else the
+    // capture device.
+    chooseSource(config, settings) {
+        const input = captureInput(config, settings);
+        const ap = this.airplay;
+        if (ap && ap.enabled && (ap.active || !input)) return { kind: 'airplay' };
+        return input ? { kind: 'device', input } : null;
+    }
+
     startCapture() {
         const config = this.loadConfig();
         this.settings = syncSettings(config);
-        const input = captureInput(config, this.settings);
-        if (!input) return false;
+        const src = this.chooseSource(config, this.settings);
+        if (!src) return false;
 
         const { rate, delayMs } = this.settings;
-        const args = ['-hide_banner', '-nostats', '-loglevel', 'error', ...input,
-            '-ac', String(CHANNELS), '-ar', String(rate), '-f', 's16le', 'pipe:1'];
         this.epoch = (this.epoch + 1) & 0xffff;
         this.seq = 0;
         this.t0 = null;
@@ -274,38 +284,78 @@ class SyncHub {
         this.lagWindow = [];
         this.pending = Buffer.alloc(0);
         this.ring = [];
+        const cap = { kind: src.kind, stop: null };
+        this.capture = cap;
+        const label = src.kind === 'airplay' ? 'AirPlay' : 'capture';
 
+        // AirPlay at the same rate goes straight in, untouched.
+        if (src.kind === 'airplay' && rate === AIRPLAY_RATE) {
+            const sink = data => this.onPcm(cap, data);
+            this.airplay.addSink(sink);
+            cap.stop = () => this.airplay.removeSink(sink);
+            this.log(`🎚️ Synced ${label} started: ${rate} Hz PCM, ${delayMs} ms playout delay`);
+            return true;
+        }
+
+        const input = src.kind === 'airplay'
+            ? ['-f', 's16le', '-ar', String(AIRPLAY_RATE), '-ac', String(AIRPLAY_CHANNELS), '-i', 'pipe:0']
+            : src.input;
+        const args = ['-hide_banner', '-nostats', '-loglevel', 'error', ...input,
+            '-ac', String(CHANNELS), '-ar', String(rate), '-f', 's16le', 'pipe:1'];
         const ff = spawn('ffmpeg', args);
-        this.ffmpeg = ff;
-        ff.stdout.on('data', data => this.onPcm(ff, data));
+        let sink = null;
+        if (src.kind === 'airplay') {
+            sink = data => { if (ff.stdin.writable) ff.stdin.write(data); };
+            ff.stdin.on('error', () => {});
+            this.airplay.addSink(sink);
+        }
+        cap.stop = () => {
+            if (sink) this.airplay.removeSink(sink);
+            ff.kill('SIGINT');
+        };
+        ff.stdout.on('data', data => this.onPcm(cap, data));
         ff.stderr.on('data', data => this.log(`❗ FFmpeg (synced): ${data.toString().trim()}`));
         ff.on('error', err => this.log(`❗ Could not start FFmpeg for synced mode: ${err.message}`));
         ff.on('close', code => {
-            if (this.ffmpeg !== ff) return;
-            this.ffmpeg = null;
-            this.log(`⏹️ Synced capture ended (code ${code}).`);
+            if (sink) this.airplay.removeSink(sink);
+            if (this.capture !== cap) return;
+            this.capture = null;
+            this.log(`⏹️ Synced ${label} ended (code ${code}).`);
             if (this.listeners) {
                 setTimeout(() => {
-                    if (this.listeners && !this.ffmpeg) this.startCapture();
+                    if (this.listeners && !this.capture) this.startCapture();
                 }, 3000);
             }
         });
-        this.log(`🎚️ Synced capture started: ${rate} Hz PCM, ${delayMs} ms playout delay`);
+        this.log(`🎚️ Synced ${label} started: ${rate} Hz PCM, ${delayMs} ms playout delay`);
         return true;
     }
 
-    stopCapture() {
+    stopCapture(message) {
         this.cancelIdleStop();
-        if (!this.ffmpeg) return;
-        const ff = this.ffmpeg;
-        this.ffmpeg = null;
-        ff.kill('SIGINT');
+        if (!this.capture) return;
+        const cap = this.capture;
+        this.capture = null;
+        cap.stop();
         this.ring = [];
-        this.log('⏹️ Synced capture stopped, nobody is listening.');
+        this.log(message || '⏹️ Synced capture stopped, nobody is listening.');
     }
 
-    onPcm(ff, data) {
-        if (this.ffmpeg !== ff) return;
+    // An AirPlay sender connected or left: switch inputs. Listeners see a new epoch and
+    // restart cleanly on the new stream.
+    onSourceChange() {
+        if (!this.capture) return;
+        const config = this.loadConfig();
+        const src = this.chooseSource(config, syncSettings(config));
+        if (src && src.kind === this.capture.kind) return;
+        this.stopCapture(src
+            ? `🔀 Synced Mode switching to ${src.kind === 'airplay' ? 'AirPlay' : 'the capture input'}.`
+            : '⏹️ Synced capture stopped, no input left.');
+        if (src && this.listeners) this.startCapture();
+    }
+
+    onPcm(cap, data) {
+        if (this.capture !== cap) return;
         const arrival = now();
         const chunkBytes = this.settings.chunkFrames * CHANNELS * 2;
         this.pending = this.pending.length ? Buffer.concat([this.pending, data]) : data;

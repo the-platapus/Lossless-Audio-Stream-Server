@@ -12,7 +12,7 @@ A tiny FFmpeg + Node.js server for your LAN, built to play on hardware as old as
 [![FFmpeg](https://img.shields.io/badge/FFmpeg-required-007808?logo=ffmpeg&logoColor=white)](https://ffmpeg.org)
 [![Capture: Windows](https://img.shields.io/badge/capture-Windows%20·%20DirectShow-0078d4)](#requirements)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Synced mode](#synced-mode) · [Cast speakers](#google-cast-speakers) · [Settings](#settings-and-configjson) · [Known issues](#known-issues)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Synced mode](#synced-mode) · [Cast speakers](#google-cast-speakers) · [AirPlay](#airplay-input) · [Settings](#settings-and-configjson) · [Known issues](#known-issues)
 
 </div>
 
@@ -154,8 +154,55 @@ Things to know:
 - **Delay.** In sync, a speaker holds about `sync.delayMs` minus the capture delay in its buffer. If a speaker on weak Wi-Fi keeps re-buffering, raise `sync.delayMs`. That delays every listener, browsers included.
 - **Not bit-exact.** Speaker clocks always drift a little, so audio to a speaker is resampled by a few parts per million. Browsers whose clocks match still get untouched samples.
 - **Firewall.** The speaker must be able to reach the server on port 6160, and discovery uses multicast DNS (UDP 5353).
-- **Output only.** Phones can't cast *to* this server: they only cast to devices carrying Google-signed certificates.
+- **Output only.** Phones can't cast *to* this server: they only cast to devices carrying Google-signed certificates. Apple devices can play to it with [AirPlay](#airplay-input) instead.
 - **Testing so far.** Tested against a simulated speaker on the same machine: its clock ran 150 ppm fast, it buffered 2 s before playing, its replies came with up to 30 ms of random delay, and its download stalled for 1.5 s mid-stream. It lined up within 3 s of starting and of the stall. Once it had learned the speaker's clock speed (about 30 s), it stayed within 2.5 ms of the browsers, and mostly within 1 ms. Real Google Homes haven't been tried yet.
+
+## AirPlay input
+
+The server shows up as an AirPlay speaker. Pick it on an iPhone, iPad or Mac (Control Center, the AirPlay button in an app, or the sound menu), and whatever plays there goes to every listener: the normal stream, Synced Mode and Cast speakers.
+
+```mermaid
+flowchart LR
+    phone["iPhone / iPad / Mac"] -- "ALAC over RTP" --> ap["airplay.js<br/>decode, time, pace"]
+    ap -- "44.1 kHz PCM" --> hub["sync.js<br/>Synced Mode"]
+    ap -- "44.1 kHz PCM" --> stream["/stream<br/>FFmpeg per listener"]
+    hub --> cast["Cast speakers"]
+```
+
+How it works:
+
+1. **Found like any AirPlay speaker.** The server announces itself over multicast DNS, as the original AirPlay (the AirPort Express protocol, also called RAOP). It shares UDP 5353 with the system's own mDNS service.
+2. **Lossless in, lossless out.** Senders send Apple Lossless (ALAC) over RTP. The server decodes it with a port of Apple's reference decoder, so every sample is exactly what the sender sent. If a packet goes missing, the server asks the sender for it again.
+3. **Played when the sender wants it.** Senders say when each moment of audio should be heard, normally 2 s after they send it, and delay their own video to match. The server keeps to that time, so a video on the phone stays in step with the sound. That works while `sync.delayMs` is at least 250 ms shorter than the sender's delay; past that, sound plays later than the sender asked.
+4. **It becomes the input.** While a sender is connected, AirPlay replaces the capture input. Listeners restart once when it switches over, and once more when the sender leaves. With no capture input set, AirPlay is always the input, and listeners hear silence until something plays.
+
+The sender's volume slider sets the level, spread over 60 dB. At full volume the audio passes through untouched. One sender plays at a time, and the newest one takes over. The player page shows who's playing and the track name.
+
+Settings go in `config.json`:
+
+```json
+"airplay": {
+  "name": "Living Room",
+  "port": 6161
+}
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `enabled` | `true` | Set to `false` to hide the server from AirPlay. |
+| `name` | `Lossless Audio Stream` | The name senders show. |
+| `port` | `6161` | TCP port for AirPlay control. Audio uses UDP on ports picked at startup. |
+| `volume` | `true` | Set to `false` to ignore the sender's volume slider and always pass audio through untouched. |
+
+Restart the server after changing these.
+
+Things to know:
+
+- **Unencrypted only, for now.** Encrypted AirPlay needs the AirPort Express's private key, which isn't included yet. Without it the server offers only unencrypted AirPlay. Whether current iPhones accept that hasn't been tried.
+- **Firewall.** Senders must reach TCP 6161 and the server's UDP ports. On Windows, allow Node (or the executable) when asked. Discovery uses UDP 5353.
+- **Original AirPlay, not AirPlay 2.** Senders can pick it as their one speaker, but not group it with other AirPlay 2 speakers.
+- **44.1 kHz in.** AirPlay is always 44.1 kHz. If `sync.rate` is something else, Synced Mode resamples it with FFmpeg.
+- **Testing so far.** Tested on Linux with PipeWire's AirPlay sender and with a test sender that sends a file untouched. Through the test sender, PCM and ALAC both arrived bit-exact, and played within 0.5 ms of when the sender asked. With 5% of packets dropped, every one was sent again and the audio stayed bit-exact. Pause and resume, sender volume, track names, and a second sender taking over all worked. PipeWire's sync messages are a few ms uneven, so playback ran up to about 5 ms early for the first half-minute. It hasn't been tried with Apple devices or on Windows yet.
 
 ## Requirements
 
@@ -232,6 +279,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 | `/sync.html` | GET | The synced player |
 | `/sync` | WebSocket | Timestamped PCM chunks and clock pings for synced mode |
 | `/speakers.html` | GET | The Cast speakers page |
+| `/airplay/status` | GET | The AirPlay input: whether a sender is connected or playing, who, and the track, as JSON |
 | `/cast/devices` | GET | Cast speakers found, with each one's state, as JSON. Starts a new search if the last one is over 30 s old. |
 | `/cast/scan` | POST | Searches the network for Cast speakers now |
 | `/cast/play`, `/cast/stop` | POST | Start or stop playing on speaker `id` |
@@ -255,6 +303,7 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 - **Debug logs, the arguments box and Reset Config fail.** The `/logs`, `/ffmpeg-args` and `/reset-config` handlers are written as `(res)` instead of `(req, res)`. To reset, stop the server, delete `config.json` and start it again.
 - **Synced mode stops when an iPhone or iPod locks.** iOS suspends Web Audio when the screen turns off, so keep the screen on. iPhones also mute Web Audio in silent mode. The normal stream keeps playing in both cases.
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
+- **AirPlay hasn't been tried with Apple devices yet**, and offers only unencrypted AirPlay until the AirPort key is added.
 - **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
 - **Capture only works on Windows for now.** Devices are listed through DirectShow. On any other system `/set-ffmpeg` picks `avfoundation` (macOS only), because `os.platform() === "darwin"||"linux"` is always true.
 
@@ -274,6 +323,8 @@ This runs [pkg](https://github.com/vercel/pkg) for Windows, Linux and macOS (Nod
 | `sync.js` | Synced mode: shared capture, timestamps, WebSocket and clock pings |
 | `cast.js` | Cast speakers: keeps each one in step and serves its stream |
 | `cast-protocol.js` | Google Cast discovery (mDNS) and the Cast v2 connection |
+| `airplay.js` | AirPlay input: mDNS announcement, RTSP, RTP, timing, and the paced PCM output |
+| `alac.js` | Apple Lossless decoder, ported from Apple's reference code |
 | `public/index.html` | The player page, iOS 6 style |
 | `public/sync.html`, `public/sync-client.js` | The synced player (ES5, for old browsers) |
 | `public/speakers.html` | The Cast speakers page (ES5) |

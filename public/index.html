@@ -84,6 +84,7 @@
             <a href="/speakers.html" class="button">Speakers</a>
         </p>
         <p class="hint" id="syncHint" style="font-size:12px; color:#666;">Synced Mode plays lossless and in step across all your devices. Speakers plays it on Google Cast speakers too.</p>
+        <p class="hint" id="airplayLine" style="font-size:12px; color:#666; display:none;"></p>
 
         <h3>Debug Logs</h3>
         <pre id="logBox">Loading logs...</pre>
@@ -111,8 +112,36 @@
             xhr.send();
         }
 
+        // AirPlay input: what's playing to the server, if anything.
+        function fetchAirplay() {
+            var xhr = new XMLHttpRequest();
+            xhr.open("GET", "/airplay/status", true);
+            xhr.onreadystatechange = function () {
+                if (xhr.readyState !== 4 || xhr.status !== 200) return;
+                var s;
+                try { s = JSON.parse(xhr.responseText); } catch (e) { return; }
+                var line = document.getElementById("airplayLine");
+                if (!s.enabled) {
+                    line.style.display = "none";
+                    return;
+                }
+                var text;
+                if (s.connected) {
+                    text = "AirPlay: " + s.sender + (s.playing ? " is playing to the server" : " is connected (paused)");
+                    if (s.playing && s.title) text += ": " + s.title + (s.artist ? " \u2013 " + s.artist : "");
+                } else {
+                    text = "AirPlay: pick \u201c" + s.name + "\u201d on an iPhone, iPad or Mac to play through the server.";
+                }
+                line.textContent = text;
+                line.style.display = "";
+            };
+            xhr.send();
+        }
+
         fetchLogs();
         setInterval(fetchLogs, 2000);
+        fetchAirplay();
+        setInterval(fetchAirplay, 3000);
     </script>
 </body>
 </html>
