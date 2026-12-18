@@ -77,28 +77,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Ubuntu's QEMU runs 32-bit MIPS fine. Under it, Node for mips64el crashes on start on
-          # some runner hosts (every time on those, never on others), so mips64el uses the newer
-          # QEMU that Docker installs, as the jobs above do. It has no 32-bit MIPS.
-          - { arch: mipsel }
-          - { arch: mips64el, docker_qemu: mips64le }
+        arch: [mipsel, mips64el]
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-        if: matrix.docker_qemu
-        with:
-          platforms: ${{ matrix.docker_qemu }}
       - name: QEMU for MIPS
         run: |
           sudo apt-get update -qq
-          pkgs="debootstrap debian-archive-keyring"
-          if [ -z "${{ matrix.docker_qemu }}" ]; then
-            sudo apt-get install -y -qq qemu-user-binfmt $pkgs > /dev/null \
-              || sudo apt-get install -y -qq qemu-user-static binfmt-support $pkgs > /dev/null
-          else
-            sudo apt-get install -y -qq $pkgs > /dev/null
-          fi
+          sudo apt-get install -y -qq qemu-user-binfmt debootstrap debian-archive-keyring > /dev/null \
+            || sudo apt-get install -y -qq qemu-user-static binfmt-support debootstrap debian-archive-keyring > /dev/null
           ls /proc/sys/fs/binfmt_misc/ | grep -i mips
           echo "Host CPU:$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"
       - name: Debian 12 for ${{ matrix.arch }}, with Node.js and FFmpeg
@@ -109,8 +95,4 @@ jobs:
       - name: Tests
         run: |
           sudo mount --bind "$PWD" /srv/root/mnt
-          # If Node itself crashes under QEMU (signal 11, before any test runs), try once more
-          # without V8's JIT compiler. Test failures (exit 1) aren't retried.
-          sudo chroot /srv/root sh -c 'cd /mnt && echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)"
-            node test/run.js; code=$?
-            if [ $code -gt 128 ]; then echo "Node crashed under QEMU (exit $code); again without the JIT:"; node --jitless test/run.js; else exit $code; fi'
+          sudo chroot /srv/root sh /mnt/.github/mips-tests.sh
