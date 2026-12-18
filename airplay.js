@@ -344,6 +344,7 @@ class Session {
         this.controlPort = 0;
         this.timingPort = 0;
         this.audioFrom = null;
+        this.decodeFailed = false;
         this.recording = false;
         this.queue = [];            // decoded packets sorted by rtp: { rtp, frames, pcm }
         this.cursor = null;         // next rtp frame to play, or null when not playing
@@ -507,6 +508,10 @@ class Session {
             }
         } catch (err) {
             this.rx.warnOnce(`❗ AirPlay: couldn't decode audio from ${this.sender}: ${err.message}`);
+            if (!this.decodeFailed) {
+                this.decodeFailed = true;
+                this.rx.emit('streamError');
+            }
             return;
         }
         const frames = pcm.length >> 1;
@@ -640,6 +645,7 @@ class AirPlayReceiver extends EventEmitter {
         this.wasPlaying = false;
         this.stale = new Set();     // ip:port of senders just replaced, still sending for a moment
         this.lastGain = 1;          // the last sender's volume, for the chime after it leaves
+        this.lastEndError = false;  // whether the last sender left by error
     }
 
     get enabled() {
@@ -682,9 +688,9 @@ class AirPlayReceiver extends EventEmitter {
         server.listen(port, () => {
             this.server = server;
             const txt = [
-                'txtvers=1', 'ch=2', 'cn=0,1', `et=${AIRPORT_KEY ? '0,1' : '0'}`, 'sv=false', 'da=true',
+                'txtvers=1', 'ch=2', 'cn=0,1', 'et=0,1', 'sv=false', 'da=true',
                 'sr=44100', 'ss=16', 'pw=false', 'vn=65537', 'tp=UDP', 'md=0', 'vs=105.1',
-                'am=LosslessAudioStream', 'sm=false', ...(AIRPORT_KEY ? ['ek=1'] : []),
+                'am=LosslessAudioStream', 'sm=false', 'ek=1',
             ];
             this.mdns = new MdnsAdvertiser({
                 instance: `${macHex}@${name}`,
@@ -692,7 +698,7 @@ class AirPlayReceiver extends EventEmitter {
                 port, txt, log: this.log,
             });
             this.mdns.start();
-            this.log(`📲 AirPlay speaker "${name}" is ready on port ${port}${AIRPORT_KEY ? '' : ' (unencrypted AirPlay only)'}.`);
+            this.log(`📲 AirPlay speaker "${name}" is ready on port ${port}.`);
         });
         this.ticker = setInterval(() => this.tick(), TICK_MS);
     }
@@ -741,7 +747,8 @@ class AirPlayReceiver extends EventEmitter {
                 }
             }
         });
-        socket.on('close', () => this.endSession(conn.session, 'disconnected'));
+        // Senders say TEARDOWN when they stop; a connection that just drops is a failure.
+        socket.on('close', () => this.endSession(conn.session, 'dropped the connection', false, true));
         socket.on('error', () => {});
     }
 
@@ -755,7 +762,7 @@ class AirPlayReceiver extends EventEmitter {
     }
 
     appleResponse(conn, challenge) {
-        if (!AIRPORT_KEY || !challenge) return {};
+        if (!challenge) return {};
         const data = Buffer.concat([Buffer.from(challenge, 'base64'), ipBytes(conn.socket.localAddress || '0.0.0.0'), this.mac]);
         const padded = Buffer.alloc(Math.max(32, data.length));
         data.copy(padded);
@@ -844,30 +851,33 @@ class AirPlayReceiver extends EventEmitter {
             try {
                 s.decoder = AlacDecoder.fromFmtp(fmtp);
             } catch (err) {
-                this.log(`❗ AirPlay: ${s.sender} sent audio the server can't decode (${err.message}).`);
-                return this.reply(conn, h, 415, 'Unsupported Media Type');
+                return this.refuse(conn, h, 415, 'Unsupported Media Type',
+                    `❗ AirPlay: ${s.sender} sent audio the server can't decode (${err.message}).`);
             }
             if (s.decoder.config.sampleRate !== RATE) {
-                this.log(`❗ AirPlay: ${s.sender} sent ${s.decoder.config.sampleRate} Hz audio; only 44100 Hz is supported.`);
-                return this.reply(conn, h, 415, 'Unsupported Media Type');
+                return this.refuse(conn, h, 415, 'Unsupported Media Type',
+                    `❗ AirPlay: ${s.sender} sent ${s.decoder.config.sampleRate} Hz audio; only 44100 Hz is supported.`);
             }
             s.codec = 'alac';
         } else if (/L16\/44100\/2/i.test(rtpmap)) {
             s.codec = 'pcm';
         } else {
-            this.log(`❗ AirPlay: ${s.sender} offered an unsupported format (${rtpmap || 'unknown'}).`);
-            return this.reply(conn, h, 415, 'Unsupported Media Type');
+            return this.refuse(conn, h, 415, 'Unsupported Media Type',
+                `❗ AirPlay: ${s.sender} offered an unsupported format (${rtpmap || 'unknown'}).`);
         }
         const rsaKey = attr('rsaaeskey');
         if (rsaKey) {
-            if (!AIRPORT_KEY) {
-                this.log(`❗ AirPlay: ${s.sender} sent encrypted audio, which needs the AirPort key.`);
-                return this.reply(conn, h, 403, 'Forbidden');
+            try {
+                s.aesKey = crypto.privateDecrypt({ key: AIRPORT_KEY, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING },
+                    Buffer.from(rsaKey, 'base64'));
+            } catch (err) {
+                return this.refuse(conn, h, 400, 'Bad Request',
+                    `❗ AirPlay: ${s.sender} sent an encryption key the server can't open.`);
             }
-            s.aesKey = crypto.privateDecrypt({ key: AIRPORT_KEY, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING },
-                Buffer.from(rsaKey, 'base64'));
             s.aesIv = Buffer.from(attr('aesiv') || '', 'base64');
-            if (s.aesIv.length !== 16) return this.reply(conn, h, 400, 'Bad Request');
+            if (s.aesIv.length !== 16 || s.aesKey.length !== 16) {
+                return this.refuse(conn, h, 400, 'Bad Request', `❗ AirPlay: ${s.sender} sent a bad encryption key.`);
+            }
         }
         const minLatency = Number(attr('min-latency'));
         if (minLatency > 0) s.latencyFrames = minLatency;
@@ -908,7 +918,8 @@ class AirPlayReceiver extends EventEmitter {
     }
 
     // quiet: another session replaces this one at once, so the input doesn't change.
-    endSession(s, why, quiet) {
+    // failed: it ended by error rather than the sender stopping (listeners get the error chime).
+    endSession(s, why, quiet, failed) {
         if (!s || this.session !== s) return;
         s.stop();
         this.session = null;
@@ -916,7 +927,15 @@ class AirPlayReceiver extends EventEmitter {
         this.lastGain = this.targetGain(s);
         if (quiet) return;
         if (why) this.log(`📱 AirPlay: ${s.sender} ${why}.`);
+        this.lastEndError = !!failed;
         this.emit('change');
+    }
+
+    // A sender couldn't play: refused, or its audio couldn't be decoded.
+    refuse(conn, h, code, text, message) {
+        this.log(message);
+        this.reply(conn, h, code, text);
+        this.emit('streamError');
     }
 
     // ---- output
@@ -1033,7 +1052,6 @@ class AirPlayReceiver extends EventEmitter {
         return {
             enabled: this.enabled,
             name: this.settings.name,
-            encrypted: !!AIRPORT_KEY,
             connected: this.active,
             playing: this.wasPlaying,
             sender: s ? s.sender : null,

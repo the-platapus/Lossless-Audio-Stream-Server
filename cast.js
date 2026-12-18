@@ -144,7 +144,10 @@ class CastOutput {
 
     fail(message) {
         if (!this.wanted) return;
-        if (this.failures++ === 0) this.m.log(`❗ Cast ${this.device.name}: ${message} Retrying until it answers.`);
+        if (this.failures++ === 0) {
+            this.m.log(`❗ Cast ${this.device.name}: ${message} Retrying until it answers.`);
+            this.m.hub.chime('error');
+        }
         this.teardown();
         this.setState('retrying', `${message} Retrying…`);
         clearTimeout(this.retryTimer);

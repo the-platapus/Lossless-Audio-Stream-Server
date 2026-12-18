@@ -22,6 +22,7 @@ const IDLE_STOP_MS = 5000;          // stop capturing this long after the last c
 const MAX_BACKLOG_MS = 2000;        // stop feeding a client whose socket falls this far behind
 const MAX_MESSAGE_BYTES = 64 * 1024;
 const CHIME_LEAD_S = 0.3;           // leave listeners time to restart after an input switch
+const ERROR_CHIME_GAP_MS = 10000;   // at most one error chime this often, so a failure loop doesn't nag
 
 const now = () => performance.now();
 
@@ -85,9 +86,12 @@ class SyncHub {
         this.ring = [];
         this.idleTimer = null;
         this.chimes = [];           // { at: stream frame, pcm, volume, gain } waiting to be mixed in
+        this.lastErrorChime = -Infinity;
+        this.errorPending = false;  // the input died; chime once it's back
         if (this.airplay) {
             this.airplay.on('change', () => this.onSourceChange());
             this.airplay.on('takeover', () => this.chime('connected'));
+            this.airplay.on('streamError', () => this.chime('error'));
         }
     }
 
@@ -301,6 +305,7 @@ class SyncHub {
             this.airplay.addSink(sink);
             cap.stop = () => this.airplay.removeSink(sink);
             this.log(`🎚️ Synced ${label} started: ${rate} Hz PCM, ${delayMs} ms playout delay`);
+            this.chimeIfInputFailed();
             return true;
         }
 
@@ -329,13 +334,22 @@ class SyncHub {
             this.capture = null;
             this.log(`⏹️ Synced ${label} ended (code ${code}).`);
             if (this.listeners) {
+                this.errorPending = true;
                 setTimeout(() => {
                     if (this.listeners && !this.capture) this.startCapture();
                 }, 3000);
             }
         });
         this.log(`🎚️ Synced ${label} started: ${rate} Hz PCM, ${delayMs} ms playout delay`);
+        this.chimeIfInputFailed();
         return true;
+    }
+
+    // The input died while people were listening: tell them with the error chime once it's back.
+    chimeIfInputFailed() {
+        if (!this.errorPending) return;
+        this.errorPending = false;
+        this.chime('error');
     }
 
     stopCapture(message) {
@@ -360,18 +374,29 @@ class SyncHub {
                 : '⏹️ Synced capture stopped, no input left.');
             if (src && this.listeners) this.startCapture();
         }
-        this.chime(this.airplay && this.airplay.active ? 'connected' : 'disconnected');
+        const ap = this.airplay;
+        if (ap && ap.active) this.chime('connected');
+        else if (!(ap && ap.lastEndError && this.chime('error'))) this.chime('disconnected');
     }
 
-    // Mix a status chime into the stream a moment from now.
+    // Mix a status chime into the stream a moment from now. False if it won't play.
     chime(name) {
-        if (!this.capture || !this.settings) return;
+        if (!this.capture || !this.settings) return false;
         const cfg = chimeSettings(this.loadConfig());
-        if (!cfg.enabled || cfg.volume <= 0) return;
+        if (!cfg.enabled || cfg.volume <= 0) return false;
+        if (name === 'error') {
+            if (now() - this.lastErrorChime < ERROR_CHIME_GAP_MS) return false;
+            this.lastErrorChime = now();
+        }
         const pcm = renderChime(name, this.settings.rate);
-        if (!pcm) return;
-        const at = (this.seq + 1) * this.settings.chunkFrames + Math.round(this.settings.rate * CHIME_LEAD_S);
+        if (!pcm) return false;
+        if (this.chimes.length >= 3) return false;
+        // One after another rather than on top of each other.
+        const last = this.chimes[this.chimes.length - 1];
+        const at = Math.max((this.seq + 1) * this.settings.chunkFrames + Math.round(this.settings.rate * CHIME_LEAD_S),
+            last ? last.at + last.pcm.length + Math.round(this.settings.rate * 0.1) : 0);
         this.chimes.push({ at, pcm, volume: cfg.volume, gain: null });
+        return true;
     }
 
     // How loud the stream is turned up, 0 to 1: the AirPlay sender's volume while AirPlay is
