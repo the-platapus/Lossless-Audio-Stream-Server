@@ -65,3 +65,22 @@ jobs:
             apt-get install -y -qq --no-install-recommends ffmpeg $(command -v node > /dev/null || echo nodejs) > /dev/null
             echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)"
             node test/run.js'
+
+  mipsel:
+    # 32-bit little-endian MIPS, the CPU in most MIPS routers. There is no Docker image for it,
+    # so this builds a Debian 12 system (the last with Node.js on MIPS) and runs it under QEMU.
+    name: linux-mipsel (emulated)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Debian 12 for mipsel, with Node.js and FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static binfmt-support debootstrap debian-archive-keyring > /dev/null
+          sudo debootstrap --arch=mipsel --variant=minbase --include=nodejs,ffmpeg \
+            --keyring=/usr/share/keyrings/debian-archive-keyring.gpg bookworm /srv/mipsel http://deb.debian.org/debian > /dev/null
+      - name: Tests
+        run: |
+          sudo mount --bind "$PWD" /srv/mipsel/mnt
+          sudo mount -t proc proc /srv/mipsel/proc
+          sudo chroot /srv/mipsel sh -c 'cd /mnt && echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)" && node test/run.js'
