@@ -206,19 +206,19 @@ airplay.on('change', () => {
 });
 
 // Log endpoint
-app.get("/logs", (res) => {
+app.get("/logs", (req, res) => {
     res.setHeader("Content-Type", "text/plain");
     res.send(logs.join("\n"));
 });
 
 // Prefill args for settings.html
-app.get("/ffmpeg-args", (res) => {
+app.get("/ffmpeg-args", (req, res) => {
     const config = loadConfig();
     const userArgs = config.ffmpeg.slice(4); // Skip: -f dshow -i audio=...
     res.send(userArgs.join(" "));
 });
 
-app.post("/reset-config", (res) => {
+app.post("/reset-config", (req, res) => {
     try {
         if (fs.existsSync(CONFIG_PATH)) {
             fs.unlinkSync(CONFIG_PATH);
