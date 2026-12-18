@@ -74,7 +74,9 @@ The server also follows the capture card's clock, which drifts against the compu
 | Android stock browser (4.3 and older), Symbian | No. Use the normal stream. |
 | Current Chrome, Firefox, Edge | Yes. Output delay is measured automatically. |
 
-The old-device rows follow from what those browsers support, and the old-device code path was tested in desktop Chrome with `legacy=1`. They haven't been tried on the real hardware yet.
+The old-device rows follow from what those browsers support, and the old-device code path was tested in desktop Chrome with `legacy=1`. On real hardware, a Galaxy S3 (stock Android 4.3, Chrome) has played in step with a OnePlus 8 (crDroid, Brave) and a Linux laptop's browser. The iPod rows haven't been tried on the real hardware yet.
+
+**Don't listen on the server computer while it captures its own sound output.** If the input is that computer's output (a PulseAudio/PipeWire monitor, Stereo Mix, BlackHole), a browser on the same computer playing the stream feeds it straight back into the input, so every sound, chimes included, repeats forever. With AirPlay as the input that's fine, but when the sender stops, the server falls back to the capture input and the loop starts.
 
 ### Latency trim
 
@@ -225,7 +227,7 @@ Things to know:
 - **Firewall.** Senders must reach TCP 6161 and the server's UDP ports. On Windows, allow Node (or the executable) when asked. Discovery uses UDP 5353.
 - **Original AirPlay, not AirPlay 2.** Senders can pick it as their one speaker, but not group it with other AirPlay 2 speakers.
 - **44.1 kHz in.** AirPlay is always 44.1 kHz. If `sync.rate` is something else, Synced Mode resamples it with FFmpeg.
-- **Testing so far.** Tested on Linux with PipeWire's AirPlay sender and with a test sender that sends a file untouched, both with and without encryption. Through the test sender, PCM and ALAC both arrived bit-exact, and played within 0.5 ms of when the sender asked. With 5% of packets dropped, every one was sent again and the audio stayed bit-exact. Pause and resume, sender volume, track names, a second sender taking over, and every chime, error chimes included, all worked. PipeWire's sync messages are a few ms uneven, so playback ran up to about 5 ms early for the first half-minute. An iPhone has since played through it to a Galaxy S3 (stock firmware, Chrome) in Synced Mode. It hasn't been tried on Windows yet.
+- **Testing so far.** Tested on Linux with PipeWire's AirPlay sender and with a test sender that sends a file untouched, both with and without encryption. Through the test sender, PCM and ALAC both arrived bit-exact, and played within 0.5 ms of when the sender asked. With 5% of packets dropped, every one was sent again and the audio stayed bit-exact. Pause and resume, sender volume, track names, a second sender taking over, and every chime, error chimes included, all worked. PipeWire's sync messages are a few ms uneven, so playback ran up to about 5 ms early for the first half-minute. An iPhone 13 has since played through it in Synced Mode to three listeners at once: a Galaxy S3 (stock firmware, Chrome), a OnePlus 8 (crDroid, Brave) and the server's own Linux laptop in a browser, with trims of -2 ms on the laptop and 0 ms on the OnePlus. They stayed in step by ear with no dropouts, and when the OnePlus slept (closing Brave) and woke again, it rejoined and caught back up by itself. It hasn't been tried on Windows yet.
 
 ## Requirements
 
@@ -323,10 +325,9 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 
 - **Slight audio artifacts on pre-2011 Apple devices**, due to pushing those damn things to their limits.
 - **The FFmpeg Arguments box in Settings doesn't save.** The form posts to `/set-ffmpeg-raw`, but the server listens on `/set-ffmpeg`. Edit `config.json` instead.
-- **Debug logs, the arguments box and Reset Config fail.** The `/logs`, `/ffmpeg-args` and `/reset-config` handlers are written as `(res)` instead of `(req, res)`. To reset, stop the server, delete `config.json` and start it again.
 - **Synced mode stops when an iPhone or iPod locks.** iOS suspends Web Audio when the screen turns off, so keep the screen on. iPhones also mute Web Audio in silent mode. The normal stream keeps playing in both cases.
 - **Synced mode opens the input a second time** while someone is also on `/stream`. Not tested on DirectShow yet.
-- **AirPlay has only been tried with one iPhone so far**, playing to one listener, a Galaxy S3 in Chrome.
+- **AirPlay has only been tried with one iPhone so far**, an iPhone 13, playing to up to three listeners at once. Macs and other iPhones haven't been tried yet.
 - **Cast speakers haven't been tried on real Google Homes yet**, only against a simulated speaker. How a real speaker buffers a live stream, and how exactly it reports its position, may need adjusting.
 - **Capture only works on Windows for now.** Devices are listed through DirectShow. On any other system `/set-ffmpeg` picks `avfoundation` (macOS only), because `os.platform() === "darwin"||"linux"` is always true.
 
