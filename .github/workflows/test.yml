@@ -54,16 +54,17 @@ jobs:
           - { name: linux-ppc64le, platform: linux/ppc64le, image: 'node:24-bookworm-slim' }
           # No official builds: Node.js from Debian.
           - { name: linux-riscv64, platform: linux/riscv64, image: 'debian:trixie-slim' }
-          - { name: linux-i386, platform: linux/386, image: 'debian:trixie-slim' }
+          # Runs natively; its 32-bit DNS lookups fail under Docker's default seccomp filter.
+          - { name: linux-i386, platform: linux/386, image: 'debian:trixie-slim', docker_args: '--security-opt seccomp=unconfined --network host' }
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-qemu-action@v3
       - name: Tests
         run: |
-          docker run --rm --platform ${{ matrix.platform }} -v "$PWD:/app" -w /app ${{ matrix.image }} sh -c '
+          docker run --rm --platform ${{ matrix.platform }} ${{ matrix.docker_args }} -v "$PWD:/app" -w /app ${{ matrix.image }} sh -c '
             set -e
             export DEBIAN_FRONTEND=noninteractive
-            for i in 1 2 3; do apt-get update -qq && break; sleep 10; done
+            for i in 1 2 3; do apt-get update -qq --error-on=any && break; sleep 10; done
             apt-get install -y -qq --no-install-recommends ffmpeg $(command -v node > /dev/null || echo nodejs) > /dev/null
             echo "$(uname -m), $(node --version), $(ffmpeg -version | head -1)"
             node test/run.js'
