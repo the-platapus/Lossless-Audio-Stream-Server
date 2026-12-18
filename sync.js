@@ -46,9 +46,16 @@ function captureInput(config, settings) {
     const i = args.indexOf('-i');
     if (i === -1 || i + 1 >= args.length) return null;
     const input = args.slice(0, i + 2);
+    const f = input.lastIndexOf('-f', i);
+    const driver = f === -1 ? null : input[f + 1];
     // DirectShow buffers 500 ms by default; 50 ms makes chunks arrive evenly.
-    if (input.includes('dshow') && !input.includes('-audio_buffer_size')) {
+    if (driver === 'dshow' && !input.includes('-audio_buffer_size')) {
         input.splice(i, 0, '-audio_buffer_size', '50');
+    }
+    // PulseAudio (and PipeWire) hand over about 40 ms at a time, sometimes 85; 20 ms
+    // fragments (bytes, at 48 kHz stereo) arrive every 10 ms instead.
+    if (driver === 'pulse' && !input.includes('-fragment_size')) {
+        input.splice(i, 0, '-fragment_size', '3840');
     }
     return input;
 }
@@ -486,4 +493,4 @@ class SyncHub {
     }
 }
 
-module.exports = { SyncHub, syncSettings };
+module.exports = { SyncHub, syncSettings, captureInput };

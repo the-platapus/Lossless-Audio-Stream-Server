@@ -128,7 +128,7 @@
               var dev = data.devices[i];
               var option = document.createElement("option");
               option.value = dev;
-              option.text = dev;
+              option.text = (data.labels && data.labels[dev]) || dev;
               if (dev === data.selected) option.selected = true;
               select.appendChild(option);
             }
