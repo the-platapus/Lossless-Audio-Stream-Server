@@ -7,9 +7,10 @@ const readline = require('readline');
 const { SyncHub, syncSettings } = require('./sync');
 const { CastManager } = require('./cast');
 const { AirPlayReceiver, AIRPLAY_RATE, AIRPLAY_CHANNELS } = require('./airplay');
+const capture = require('./capture');
 
 const app = express();
-const PORT = 6160;
+const PORT = Number(process.env.PORT) || 6160;
 
 const isPkg = typeof process.pkg !== 'undefined';
 const baseDir = isPkg ? path.dirname(process.execPath) : __dirname;
@@ -17,20 +18,27 @@ const CONFIG_PATH = path.join(baseDir, 'config.json');
 
 let logs = [];
 
-// Ensure config exists
-if (!fs.existsSync(CONFIG_PATH)) {
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify({
+// The capture driver for this machine: DirectShow, AVFoundation, PulseAudio, ALSA or OSS.
+const { driver: CAPTURE_DRIVER, ffmpeg: HAVE_FFMPEG } = capture.detectDriver();
+
+// The starting config: this machine's capture driver, no device picked yet, AAC out.
+function defaultConfig() {
+    return {
         selectedDevice: null,
         ffmpeg: [
-            "-f", "dshow",
-            "-i", "audio=default",
+            ...capture.inputArgs(CAPTURE_DRIVER, null),
             "-c:a", "aac",
             "-b:a", "320k",
             "-fflags", "+bitexact",
             "-f", "adts",
             "pipe:1"
         ]
-    }, null, 2));
+    };
+}
+
+// Ensure config exists
+if (!fs.existsSync(CONFIG_PATH)) {
+    fs.writeFileSync(CONFIG_PATH, JSON.stringify(defaultConfig(), null, 2));
 }
 
 app.use(express.static(path.join(__dirname, "public")));
@@ -54,23 +62,24 @@ function saveConfig(config) {
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(config, null, 2));
 }
 
-// List audio devices
-function listAudioDevices() {
-    return new Promise((resolve, reject) => {
-        const probe = spawn("ffmpeg", ["-list_devices", "true", "-f", "dshow", "-i", "dummy"]);
-        let stderr = "";
+// Startup notes about capture on this machine.
+(function checkCapture() {
+    if (!HAVE_FFMPEG) {
+        log("❗ FFmpeg was not found. Install it and put it on PATH to capture audio and serve /stream; AirPlay into Synced Mode works without it.");
+        return;
+    }
+    const args = loadConfig().ffmpeg || [];
+    if (!capture.inputUsable(args)) {
+        log(`❗ config.json captures with "${capture.configuredDriver(args)}", which this FFmpeg doesn't have, so there's no input until you pick a device on the Settings page (it switches to "${CAPTURE_DRIVER}"). AirPlay works meanwhile.`);
+    }
+})();
 
-        probe.stderr.on("data", data => stderr += data.toString());
-        probe.on("close", () => {
-            const lines = stderr.split("\n");
-            const audioLines = lines.filter(line => line.includes("(audio)") && line.includes("\""));
-            const devices = audioLines.map(line => {
-                const match = line.match(/"(.*?)"/);
-                return match?.[1];
-            }).filter(Boolean);
-            resolve(devices);
-        });
-    });
+// The config as /stream and Synced Mode see it: a device this FFmpeg can't open counts as
+// none, so AirPlay stays the input instead of an FFmpeg that fails over and over.
+function captureConfig() {
+    const config = loadConfig();
+    if (config.selectedDevice && !capture.inputUsable(config.ffmpeg || [])) config.selectedDevice = null;
+    return config;
 }
 
 
@@ -80,8 +89,10 @@ function listAudioDevices() {
 app.get("/devices", async (req, res) => {
     const config = loadConfig();
     try {
-        const devices = await listAudioDevices();
-        res.json({ devices, selected: config.selectedDevice });
+        const found = await capture.listDevices(CAPTURE_DRIVER);
+        const labels = {};
+        for (const d of found) labels[d.name] = d.label;
+        res.json({ devices: found.map(d => d.name), labels, selected: config.selectedDevice, driver: CAPTURE_DRIVER });
     } catch (err) {
         res.status(500).send("Device listing failed.");
     }
@@ -90,9 +101,7 @@ app.get("/devices", async (req, res) => {
 app.post("/set-device", (req, res) => {
     const config = loadConfig();
     config.selectedDevice = req.body.device;
-    config.ffmpeg = config.ffmpeg.map(arg =>
-        arg.startsWith("audio=") ? `audio=${req.body.device}` : arg
-    );
+    config.ffmpeg = capture.withInput(config.ffmpeg || [], CAPTURE_DRIVER, req.body.device);
     saveConfig(config);
     log(`🎙️ Device updated to: ${req.body.device}`);
     res.redirect("/settings.html");
@@ -101,13 +110,7 @@ app.post("/set-device", (req, res) => {
 app.post("/set-ffmpeg", (req, res) => {
     const config = loadConfig();
     const newArgs = req.body.args.trim().split(/\s+/);
-    const inputArg = `audio=${config.selectedDevice || 'default'}`;
-
-    const driver = os.platform() === "win32" ? "dshow"
-                 : os.platform() === "darwin"||"linux" ? "avfoundation"
-                 : "pulse";
-
-    config.ffmpeg = ["-f", driver, "-i", inputArg, ...newArgs];
+    config.ffmpeg = [...capture.inputArgs(CAPTURE_DRIVER, config.selectedDevice), ...newArgs];
     saveConfig(config);
     log(`⚙️ FFmpeg args updated: ${config.ffmpeg.join(' ')}`);
     res.redirect("/settings.html");
@@ -138,7 +141,7 @@ function streamPlan(config) {
 }
 
 function startStreamEncoder(client) {
-    const plan = streamPlan(loadConfig());
+    const plan = streamPlan(captureConfig());
     if (!plan) {
         client.res.end();
         return;
@@ -175,7 +178,7 @@ function stopStreamEncoder(client) {
 }
 
 app.get("/stream", (req, res) => {
-    const plan = streamPlan(loadConfig());
+    const plan = streamPlan(captureConfig());
     if (!plan) return res.status(400).send("No audio input selected.");
 
     res.setHeader("Content-Type", "audio/aac");
@@ -198,7 +201,7 @@ app.get("/stream", (req, res) => {
 // AAC (ADTS) output carries on seamlessly across the swap.
 airplay.on('change', () => {
     for (const client of streamClients) {
-        const plan = streamPlan(loadConfig());
+        const plan = streamPlan(captureConfig());
         if (!client.enc || (plan && plan.airplay === client.enc.airplay)) continue;
         stopStreamEncoder(client);
         startStreamEncoder(client);
@@ -214,7 +217,7 @@ app.get("/logs", (req, res) => {
 // Prefill args for settings.html
 app.get("/ffmpeg-args", (req, res) => {
     const config = loadConfig();
-    const userArgs = config.ffmpeg.slice(4); // Skip: -f dshow -i audio=...
+    const userArgs = config.ffmpeg.slice(4); // Skip: -f <driver> -i <device>
     res.send(userArgs.join(" "));
 });
 
@@ -225,18 +228,7 @@ app.post("/reset-config", (req, res) => {
             log("🗑️ config.json deleted.");
         }
         // Recreate with default values
-        fs.writeFileSync(CONFIG_PATH, JSON.stringify({
-            selectedDevice: null,
-            ffmpeg: [
-                "-f", "dshow",
-                "-i", "audio=default",
-                "-c:a", "aac",
-                "-b:a", "320k",
-                "-fflags", "+bitexact",
-                "-f", "adts",
-                "pipe:1"
-            ]
-        }, null, 2));
+        fs.writeFileSync(CONFIG_PATH, JSON.stringify(defaultConfig(), null, 2));
         log("📝 config.json recreated with default values.");
         res.sendStatus(200);
     } catch (error) {
@@ -247,12 +239,13 @@ app.post("/reset-config", (req, res) => {
 
 // Server
 const server = app.listen(PORT, () => {
-    const ip = Object.values(os.networkInterfaces()).flat().find(x => x.family === 'IPv4' && !x.internal)?.address;
+    const lan = Object.values(os.networkInterfaces()).flat().find(x => x.family === 'IPv4' && !x.internal);
+    const ip = lan ? lan.address : 'localhost';
     log(`✅ Server running at: http://${ip}:${PORT}, press Q to stop server.`);
 });
 
 // Synced mode: shared capture and clock sync over WebSocket at /sync
-const syncHub = new SyncHub({ loadConfig, log, airplay });
+const syncHub = new SyncHub({ loadConfig: captureConfig, log, airplay });
 syncHub.attach(server);
 process.on('exit', () => syncHub.stopCapture());
 

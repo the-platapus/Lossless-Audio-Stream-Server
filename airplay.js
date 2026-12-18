@@ -12,6 +12,7 @@ const os = require('os');
 const { EventEmitter } = require('events');
 const { performance } = require('perf_hooks');
 const { AlacDecoder } = require('./alac');
+const PCM = require('./pcm');
 const { encodeName, readName } = require('./cast-protocol');
 
 const RATE = 44100;
@@ -627,11 +628,12 @@ class Session {
 // ------------------------------------------------------------------ receiver
 
 class AirPlayReceiver extends EventEmitter {
-    constructor({ loadConfig, log, leadMs }) {
+    constructor({ loadConfig, log, leadMs, advertise }) {
         super();
         this.loadConfig = loadConfig;
         this.log = log;
         this.leadMs = leadMs || (() => 1000);
+        this.advertise = advertise !== false; // tests turn off mDNS so no test speaker shows up on the LAN
         this.settings = airplaySettings(loadConfig());
         this.session = null;
         this.sinks = new Set();
@@ -692,12 +694,14 @@ class AirPlayReceiver extends EventEmitter {
                 'sr=44100', 'ss=16', 'pw=false', 'vn=65537', 'tp=UDP', 'md=0', 'vs=105.1',
                 'am=LosslessAudioStream', 'sm=false', 'ek=1',
             ];
-            this.mdns = new MdnsAdvertiser({
-                instance: `${macHex}@${name}`,
-                host: `LASS-${macHex}.local`,
-                port, txt, log: this.log,
-            });
-            this.mdns.start();
+            if (this.advertise) {
+                this.mdns = new MdnsAdvertiser({
+                    instance: `${macHex}@${name}`,
+                    host: `LASS-${macHex}.local`,
+                    port, txt, log: this.log,
+                });
+                this.mdns.start();
+            }
             this.log(`📲 AirPlay speaker "${name}" is ready on port ${port}.`);
         });
         this.ticker = setInterval(() => this.tick(), TICK_MS);
@@ -1041,7 +1045,7 @@ class AirPlayReceiver extends EventEmitter {
                 }
             }
         }
-        const buf = Buffer.from(out.buffer.slice(0, n * 4));
+        const buf = PCM.toLE(out, n * 2);
         for (const fn of this.sinks) {
             try { fn(buf); } catch (err) { this.warnOnce(`❗ AirPlay output failed: ${err.message}`); }
         }

@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const dgram = require('dgram');
 const { performance } = require('perf_hooks');
 const P = require('./cast-protocol');
+const PCM = require('./pcm');
 
 const now = () => performance.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -404,7 +405,7 @@ class CastOutput {
             this.rate = this.m.hub.settings.rate;
             if (this.res) this.fail('The sample rate changed.');
         }
-        const pcm = new Int16Array(chunk.pcm.buffer.slice(chunk.pcm.byteOffset, chunk.pcm.byteOffset + chunk.pcm.length));
+        const pcm = PCM.fromLE(chunk.pcm);
         const contiguous = chunk.epoch === this.lastEpoch && chunk.seq === this.lastSeq + 1;
         this.lastSeq = chunk.seq;
         this.lastEpoch = chunk.epoch;
@@ -516,7 +517,7 @@ class CastOutput {
         const out = this.render(ratio);
         if (out && this.m.clickTest) this.fillClicks(out);
         if (out) {
-            res.write(Buffer.from(out.buffer, out.byteOffset, out.byteLength));
+            res.write(PCM.toLE(out));
             this.written += out.length / 2;
         }
         if (this.inPos > this.rate) this.dropInputBefore(this.inPos - 4);
@@ -762,4 +763,4 @@ class CastManager {
     }
 }
 
-module.exports = { CastManager };
+module.exports = { CastManager, CastOutput };
