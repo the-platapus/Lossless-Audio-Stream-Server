@@ -5,22 +5,9 @@ const assert = require('assert');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
-const { test, skip, has, tmpDir, testSignal, wavFile, firstDiff } = require('./lib');
+const { test, skip, has, tmpDir, testSignal, wavFile, firstDiff, alacPackets } = require('./lib');
 const { AlacDecoder } = require('../alac');
 const PCM = require('../pcm');
-
-// Packets of an ALAC .m4a, with the decoder setup (magic cookie) FFmpeg wrote.
-function alacPackets(file) {
-    const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_streams',
-        '-show_packets', '-show_data', '-of', 'json', file], { maxBuffer: 1 << 30 }));
-    const hex = probe.streams[0].extradata.split('\n')
-        .map(l => l.replace(/^[0-9a-f]+:\s*/, '').slice(0, 39).replace(/\s/g, '')).join('');
-    const data = fs.readFileSync(file);
-    return {
-        cookie: Buffer.from(hex, 'hex'),
-        packets: probe.packets.map(p => ({ data: data.subarray(+p.pos, +p.pos + +p.size) })),
-    };
-}
 
 function encode(name, input, args, channels = 2) {
     const dir = tmpDir();

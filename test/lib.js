@@ -1,7 +1,7 @@
 'use strict';
 // A tiny test runner with no dependencies, so the same tests run on any Node and CPU,
 // emulated ones included.
-const { spawnSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -109,4 +109,26 @@ function firstDiff(a, b) {
     return a.length === b.length ? -1 : n;
 }
 
-module.exports = { test, skip, run, has, tmpDir, cleanup, testSignal, wavFile, firstDiff };
+// Packets of an ALAC .m4a, with the decoder setup (magic cookie) FFmpeg wrote.
+function alacPackets(file) {
+    const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a', '-show_streams',
+        '-show_packets', '-show_data', '-of', 'json', file], { maxBuffer: 1 << 30 }));
+    const hex = probe.streams[0].extradata.split('\n')
+        .map(l => l.replace(/^[0-9a-f]+:\s*/, '').slice(0, 39).replace(/\s/g, '')).join('');
+    const data = fs.readFileSync(file);
+    return {
+        cookie: Buffer.from(hex, 'hex'),
+        packets: probe.packets.map(p => ({ data: data.subarray(+p.pos, +p.pos + +p.size) })),
+    };
+}
+
+// The SDP fmtp line AirPlay senders give for an ALAC setup (magic cookie): frame length,
+// version, bit depth, rice pb, mb, kb, channels, max run, max frame bytes, bit rate, rate.
+function fmtpFromCookie(cookie) {
+    let c = cookie;
+    if (c.length >= 36 && c.toString('latin1', 4, 8) === 'alac') c = c.subarray(12); // MP4 atom header
+    return [c.readUInt32BE(0), c[4], c[5], c[6], c[7], c[8], c[9], c.readUInt16BE(10),
+        c.readUInt32BE(12), c.readUInt32BE(16), c.readUInt32BE(20)].join(' ');
+}
+
+module.exports = { test, skip, run, has, tmpDir, cleanup, testSignal, wavFile, firstDiff, alacPackets, fmtpFromCookie };

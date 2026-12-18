@@ -7,7 +7,7 @@ const fs = require('fs');
 const net = require('net');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { test, skip, has, tmpDir, testSignal, wavFile } = require('./lib');
+const { test, skip, has, tmpDir, testSignal, wavFile, alacPackets, fmtpFromCookie } = require('./lib');
 const { AirPlayReceiver } = require('../airplay');
 const { SyncHub } = require('../sync');
 const sender = require('./raop-sender');
@@ -49,32 +49,29 @@ async function roundTrip(codec, encrypt) {
     const r = await setup();
     const pcm = testSignal(3 * 44100, codec === 'alac' ? 11 : 12);
     let packets = sender.pcmPackets(pcm);
-    let frameLength = 352;
+    let fmtp = null;
     if (codec === 'alac') {
         const dir = tmpDir();
         fs.writeFileSync(path.join(dir, 'send.wav'), wavFile(pcm));
         const m4a = path.join(dir, 'send.m4a');
         execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', path.join(dir, 'send.wav'), '-c:a', 'alac', '-sample_fmt', 's16p', m4a]);
-        const probe = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_packets', '-of', 'json', m4a], { maxBuffer: 1 << 30 }));
-        const file = fs.readFileSync(m4a);
-        // FFmpeg's encoder makes 4096-frame packets; the last one holds what's left.
+        // Announce the setup FFmpeg actually encoded with, as a real sender would.
+        const alac = alacPackets(m4a);
+        fmtp = fmtpFromCookie(alac.cookie);
+        const frameLength = Number(fmtp.split(' ')[0]);
         const total = pcm.length / 4;
-        packets = probe.packets.map((p, i) => ({
-            data: file.subarray(+p.pos, +p.pos + +p.size),
-            frames: Math.min(4096, total - i * 4096),
-        }));
-        assert.strictEqual(packets.length, Math.ceil(total / 4096), 'unexpected ALAC packet count');
-        frameLength = 4096;
+        packets = alac.packets.map((p, i) => ({ data: p.data, frames: Math.min(frameLength, total - i * frameLength) }));
+        assert.strictEqual(packets.length, Math.ceil(total / frameLength), 'unexpected ALAC packet count');
     }
     const from = r.chunks.length;
-    await sender.send({ port: r.port, codec, packets, frameLength, encrypt });
+    await sender.send({ port: r.port, codec, packets, fmtp, encrypt });
     const got = Buffer.concat(r.chunks.slice(from));
     const at = got.indexOf(pcm.subarray(0, 64));
     if (at < 0 || !got.subarray(at, at + pcm.length).equals(pcm)) {
         throw new Error(`hub output does not match what was sent (start ${at === -1 ? 'not found' : `at byte ${at}`})\n` +
             r.logs.slice(-15).join('\n'));
     }
-    return `${packets.length} packets, all ${pcm.length / 4} frames identical`;
+    return `${packets.length} packets${fmtp ? ` (fmtp ${fmtp})` : ''}, all ${pcm.length / 4} frames identical`;
 }
 
 test('airplay: plain PCM sender → hub is bit-exact', () => roundTrip('pcm', false));

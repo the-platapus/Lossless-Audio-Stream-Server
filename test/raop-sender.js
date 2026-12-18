@@ -40,10 +40,10 @@ function pcmPackets(s16le) {
     return packets;
 }
 
-// opts: { port, codec: 'pcm'|'alac', packets: [{ data, frames }], frameLength, encrypt }
+// opts: { port, codec: 'pcm'|'alac', packets: [{ data, frames }], fmtp, encrypt }. fmtp is
+// the ALAC setup after the payload type, as in "4096 0 16 40 10 14 2 255 0 0 44100".
 function send(opts) {
     const { port, codec, packets, encrypt } = opts;
-    const frameLength = opts.frameLength || 352;
     const airportPub = crypto.createPublicKey(AIRPORT_PUB);
     const aesKey = crypto.randomBytes(16);
     const aesIv = crypto.randomBytes(16);
@@ -57,7 +57,7 @@ function send(opts) {
     const b64 = b => b.toString('base64').replace(/=+$/, '');
     const sdp = ['v=0', 'o=iTunes 1 0 IN IP4 127.0.0.1', 's=iTunes', 'c=IN IP4 127.0.0.1', 't=0 0', 'm=audio 0 RTP/AVP 96',
         codec === 'alac' ? 'a=rtpmap:96 AppleLossless' : 'a=rtpmap:96 L16/44100/2',
-        ...(codec === 'alac' ? [`a=fmtp:96 ${frameLength} 0 16 40 10 14 2 255 0 0 44100`] : []),
+        ...(codec === 'alac' ? [`a=fmtp:96 ${opts.fmtp || '352 0 16 40 10 14 2 255 0 0 44100'}`] : []),
         ...(encrypt ? [
             `a=rsaaeskey:${b64(crypto.publicEncrypt({ key: airportPub, padding: crypto.constants.RSA_PKCS1_OAEP_PADDING }, aesKey))}`,
             `a=aesiv:${b64(aesIv)}`,
