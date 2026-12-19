@@ -4,8 +4,8 @@
 
 # FFmpeg Lossless Audio Streaming Server
 
-**Every speaker in the room, playing the same moment.**<br>
-A tiny Node.js + FFmpeg server for your LAN that turns old iPods, phones, laptops and Google speakers into one lossless sound system.
+**Synchronized, lossless audio across every device on your local network.**<br>
+A lightweight Node.js and FFmpeg server that plays one source on browsers, phones, legacy media players and Google Cast speakers at once.
 
 [![Download](https://img.shields.io/badge/download-Releases-555555?logo=github&logoColor=white)](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-Express-5fa04e?logo=nodedotjs&logoColor=white)](https://nodejs.org)
@@ -17,60 +17,50 @@ A tiny Node.js + FFmpeg server for your LAN that turns old iPods, phones, laptop
 
 </div>
 
-## The goal
+## Overview
 
-Most of us have a drawer full of devices that still play music fine: a 4th-gen iPod touch, an old Galaxy, a phone with a cracked screen, a laptop, a Google Home. Each one on its own is a small speaker. Play the same song on all of them and they echo off each other.
+Multi-room audio usually means buying matching speakers from a single vendor. This project takes the opposite approach: any device on the local network that has a web browser, or that speaks AirPlay or Google Cast, becomes part of one synchronized sound system.
 
-This server turns them into one sound system. Play something on your iPhone or your computer, and every device on your network plays the same moment at the same time, lossless, close enough that you hear one sound instead of an echo. The music stops coming from separate gadgets and fills the room.
-
-It's built for old hardware first: if a device has a browser from the golden age, it can join.
+Audio from the computer's input, or from an iPhone, iPad or Mac over AirPlay, is sent losslessly to every listener and scheduled against a shared clock, so all devices play in step. Legacy hardware is a first-class target: the browser client is written for Safari on iOS 6 and Chrome on Android 4.x, and a standard AAC stream covers devices without Web Audio.
 
 ## Features
 
-<table>
-<tr>
-<td width="33%" valign="top">🔗 <b><a href="docs/synced-mode.md">Synced Mode</a></b><br>Every browser on the page plays the same moment at the same time, in lossless 16-bit PCM. Clocks are lined up the way NTP does it, and drift is corrected without a sound.</td>
-<td width="33%" valign="top">📲 <b><a href="docs/airplay.md">AirPlay in</a></b><br>The server shows up as an AirPlay speaker. Pick it on an iPhone, iPad or Mac, and whatever plays there goes to every listener, sample for sample.</td>
-<td width="33%" valign="top">📡 <b><a href="docs/cast-speakers.md">Google Cast out</a></b><br>Google Homes, Nest speakers, stereo pairs and groups join in step with the browsers. Nothing to install on the speaker.</td>
-</tr>
-<tr>
-<td valign="top">📻 <b><a href="docs/synced-mode.md#devices">Old hardware first</a></b><br>An iOS 6-style page in plain ES5, written for Safari on a 4th-gen iPod touch. Chrome on Android 4.x joins Synced Mode too.</td>
-<td valign="top">🎧 <b><a href="docs/setup.md#how-the-normal-stream-works">320 kbps AAC stream</a></b><br>For anything that can't do Synced Mode, a plain <code>&lt;audio&gt;</code> stream. Even Symbian S60 and Belle phones play it through a player app.</td>
-<td valign="top">🔔 <b><a href="docs/airplay.md#status-chimes">Status chimes</a></b><br>A soft rising chord when a sender connects, a falling one when it leaves, and two low notes when something fails.</td>
-</tr>
-<tr>
-<td valign="top">🎛️ <b><a href="docs/setup.md#settings-and-configjson">Pick the input in the browser</a></b><br>Line in, mic or what the computer is playing, on Windows, macOS or Linux, chosen on the Settings page.</td>
-<td valign="top">🔌 <b>Nothing left running</b><br>Each stream listener gets its own FFmpeg, stopped the moment they disconnect, and the shared capture stops when nobody's listening.</td>
-<td valign="top">📦 <b><a href="docs/platforms.md">Runs almost anywhere</a></b><br>Single executables for PCs and Macs, so there's no Node.js to install. ARM builds and other CPUs (MIPS, RISC-V and more) are experimental.</td>
-</tr>
-</table>
+- **[Synced Mode](docs/synced-mode.md).** Lossless 16-bit PCM over WebSocket, scheduled with Web Audio. Each client estimates its clock offset from the fastest round trips, as NTP does, and corrects drift by resampling within ±0.1%, which is inaudible.
+- **[AirPlay receiver](docs/airplay.md).** The server appears as an AirPlay speaker to iPhone, iPad and Mac. Apple Lossless is decoded bit-exact, encrypted senders are supported, lost packets are requested again, and the sender's timing is kept so video stays in sync.
+- **[Google Cast output](docs/cast-speakers.md).** Google Home and Nest speakers, stereo pairs and groups play in sync with the browser clients through each speaker's built-in media player. No app or developer registration is needed.
+- **[Legacy device support](docs/synced-mode.md#devices).** ES5 pages with an iOS 6-style interface, designed for the 4th-generation iPod touch and early Android phones.
+- **[AAC stream](docs/setup.md#how-the-normal-stream-works).** 320 kbps AAC over HTTP for any `<audio>` player, including Symbian S60 and Belle through a third-party player app.
+- **[Status chimes](docs/airplay.md#status-chimes).** Short audio cues mixed into the synchronized stream when an AirPlay sender connects or disconnects, and when an error occurs.
+- **[Input selection](docs/setup.md#settings-and-configjson).** Capture through DirectShow, AVFoundation, PulseAudio/PipeWire or ALSA, chosen from the web settings page.
+- **Resource management.** Each stream listener gets its own FFmpeg encoder, stopped when they disconnect; the shared capture stops when no listeners remain.
+- **[Portability](docs/platforms.md).** No native modules. Prebuilt single executables for x64 on Windows, macOS and Linux. ARM builds and other architectures (MIPS, RISC-V, POWER, s390x) are experimental.
 
-## How it's built
+## Architecture
 
 ```mermaid
 flowchart LR
     airplay["iPhone / iPad / Mac<br/>AirPlay"] --> server["Node.js server"]
-    capture["Line in / mic / what's playing<br/>FFmpeg"] --> server
+    capture["Line in / mic / system audio<br/>FFmpeg"] --> server
     server -- "WebSocket, lossless PCM" --> browsers["Browsers in Synced Mode"]
-    server -- "endless WAV" --> cast["Google Cast speakers"]
+    server -- "continuous WAV" --> cast["Google Cast speakers"]
     server -- "AAC 320 kbps" --> stream["Any player on /stream"]
 ```
 
-- **Node.js and Express** run the server, and **FFmpeg** captures and encodes. That's the whole list of dependencies.
-- **Everything else is plain JavaScript written for this project:** the WebSocket server, the AirPlay receiver and its Apple Lossless decoder, the Google Cast client and the multicast DNS. There are no compiled modules, so it runs on any CPU Node.js does.
-- **The pages are ES5 and Web Audio**, so a browser from 2010 can run them.
-- **Single executables** are built with [@yao-pkg/pkg](https://github.com/yao-pkg/pkg).
+- **Runtime.** Node.js with Express; FFmpeg handles capture and encoding. These are the only runtime dependencies.
+- **Protocols.** Implemented in plain JavaScript for this project: WebSocket, AirPlay (RAOP over RTSP and RTP), an Apple Lossless decoder ported from Apple's reference implementation, Google Cast v2, and multicast DNS.
+- **Client.** ES5 and the Web Audio API, compatible back to Safari on iOS 6.
+- **Packaging.** Single executables built with [@yao-pkg/pkg](https://github.com/yao-pkg/pkg).
 
-The code layout, tests and build steps are in [Development](docs/development.md).
+Code layout, tests and build steps are covered in [Development](docs/development.md).
 
-## Feel free to contribute
+## Contributing
 
-Issues and pull requests are welcome, from bug fixes to whole features. The most useful help right now is trying it on hardware it hasn't met yet: a real iPod touch, Windows, a Mac as an AirPlay sender, a Raspberry Pi or other ARM board, a single Google speaker. [Known issues](docs/known-issues.md) lists what's untested; open an issue with what you find.
+Contributions are welcome, from bug fixes to new features and test reports. Testing on hardware that hasn't been verified yet is especially valuable: an original iPod touch, a Windows host, a Mac as an AirPlay sender, an ARM single-board computer, or a single Google Cast speaker. [Known issues](docs/known-issues.md) lists what is still untested.
 
-Before a pull request, run `npm test`. Keep the pages in ES5 so old browsers still load them, and the server free of compiled modules so it still runs on every CPU. [Contributing](CONTRIBUTING.md) has the rest: how to report what you find, and what to check before sending changes.
+Before opening a pull request, run `npm test`. Client code must stay ES5, and the server must not depend on native modules. [CONTRIBUTING.md](CONTRIBUTING.md) has the full checklist and reporting guidelines.
 
 Licensed under the [GNU GPL v3](LICENSE).
 
 <br>
 
-<p align="center">Developed with ❤️ for old and iconic media players of the golden age.</p>
+<p align="center"><sub>Built for the iconic media players of the golden age, and everything since.</sub></p>
