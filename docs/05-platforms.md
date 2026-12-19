@@ -1,6 +1,4 @@
-# Platforms and CPUs
-
-[← Back to the README](../README.md)
+# 5 · Platforms and CPUs
 
 > **Experimental: every CPU except x86-64.** The server has only been used for real on an x86-64 Linux laptop. On every other CPU in this table, it has only passed the automated tests in GitHub's CI: on real ARM machines for arm64, under emulation for the rest. That goes for the arm64, armv7 and Apple Silicon executables too. None of them has played audio to a real listener yet, so expect rough edges.
 
@@ -37,3 +35,6 @@ node server.js
 - **AirPlay.** Decoding Apple Lossless takes about 1% of one core of an Intel i5-8265U laptop (89× faster than real time).
 - **Synced Mode and Cast speakers.** One capture shared by every listener, sent as plain PCM: little CPU per listener, about 1.4 Mbit/s of network each.
 - **`/stream`** is the heavy part: each listener gets its own FFmpeg encoding AAC at 320 kbps, which takes about 15% of one i5-8265U core. Expect several times that per listener on a Raspberry Pi 3 or 4 (an estimate; not measured yet), and on a Pi Zero or a router not even one stream in real time. There, use Synced Mode, Cast speakers, or a lower `-b:a` in `config.json`.
+
+---
+Next: [6 · Known issues](06-known-issues.md)

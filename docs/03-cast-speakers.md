@@ -1,6 +1,4 @@
-# Google Cast speakers
-
-[← Back to the README](../README.md)
+# 3 · Google Cast speakers
 
 Open **Speakers** from the player page (`/speakers.html`). It lists the Google Cast speakers, groups and stereo pairs on your network. Tap **Play** on one and it joins Synced Mode, in step with the browsers. There's nothing to install on the speaker and no Google developer registration.
 
@@ -38,5 +36,8 @@ Things to know:
 - **Delay.** In sync, a speaker holds about `sync.delayMs` minus the capture delay in its buffer. If a speaker on weak Wi-Fi keeps re-buffering, raise `sync.delayMs`. That delays every listener, browsers included.
 - **Not bit-exact.** Speaker clocks always drift a little, so audio to a speaker is resampled by a few parts per million. Browsers whose clocks match still get untouched samples.
 - **Firewall.** The speaker must be able to reach the server on port 6160, and discovery uses multicast DNS (UDP 5353).
-- **Output only.** Phones can't cast *to* this server: they only cast to devices carrying Google-signed certificates. Apple devices can play to it with [AirPlay](airplay.md) instead.
+- **Output only.** Phones can't cast *to* this server: they only cast to devices carrying Google-signed certificates. Apple devices can play to it with [AirPlay](02-airplay.md) instead.
 - **Testing so far.** Tested against a simulated speaker on the same machine: its clock ran 150 ppm fast, it buffered 2 s before playing, its replies came with up to 30 ms of random delay, and its download stalled for 1.5 s mid-stream. It lined up within 3 s of starting and of the stall. Once it had learned the speaker's clock speed (about 30 s), it stayed within 2.5 ms of the browsers, and mostly within 1 ms. On real hardware it has since cast to Bagga, a Google Cast speaker pair, alongside a phone in Synced Mode, and played perfectly by ear, across a switch to AirPlay too. The pair buffered about 8 s before playing, which the server skipped to line up within 10 s of starting. In the first few minutes it then made a handful of 40–50 ms corrections.
+
+---
+Next: [4 · Run it yourself](04-setup.md)

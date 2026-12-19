@@ -1,6 +1,4 @@
-# Development
-
-[← Back to the README](../README.md)
+# 7 · Development
 
 ## Tests
 
@@ -56,9 +54,12 @@ Pushing a tag like `v1.0.0` runs [`.github/workflows/release.yml`](../.github/wo
 | `config.json` | Your input and FFmpeg flags |
 | `START_SERVER.bat`, `start_server.sh` | Start the server with a double-click or from a shell |
 | `favicon.ico` | The icon, also used for the Windows executable |
-| `README.md`, `docs/` | The project at a glance, and the full guides it links to |
+| `README.md`, `docs/`, `CONTRIBUTING.md` | The project at a glance, the full guides it links to, and how to help |
 | `test/` | The tests (`npm test`) and a minimal AirPlay sender they use |
 | `scripts/build.js`, `scripts/smoke.js` | Build the executables; start one and check it answers |
 | `.github/workflows/test.yml` | Runs the tests on every CPU on each push |
 | `.github/workflows/release.yml` | Builds, checks and publishes the executables when a `v*` tag is pushed |
 | `preferred-device.txt` | Left over from an earlier version; the server doesn't read it |
+
+---
+Next: [Contributing](../CONTRIBUTING.md)

@@ -1,6 +1,4 @@
-# AirPlay input
-
-[← Back to the README](../README.md)
+# 2 · AirPlay input
 
 The server shows up as an AirPlay speaker. Pick it on an iPhone, iPad or Mac (Control Center, the AirPlay button in an app, or the sound menu), and whatever plays there goes to every listener: the normal stream, Synced Mode and Cast speakers.
 
@@ -69,3 +67,6 @@ Chimes play at half the stream's volume: they follow the sender's volume slider,
 |---|---|---|
 | `enabled` | `true` | Set to `false` for no chimes. |
 | `volume` | `0.5` | Chime peak level as a share of the stream's volume, 0 to 1. It's added on top of whatever is playing. |
+
+---
+Next: [3 · Google Cast speakers](03-cast-speakers.md)
