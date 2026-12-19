@@ -2,7 +2,7 @@
 
 <img src="favicon.ico" width="96" alt="Lossless Audio Stream Server icon">
 
-# FFmpeg Lossless Audio Streaming Server
+# FFmpeg Lossless Audio Streamer
 
 **Synchronized, lossless audio across every device on your local network.**<br>
 A lightweight Node.js and FFmpeg server that plays one source on browsers, phones, legacy media players and Google Cast speakers at once.
