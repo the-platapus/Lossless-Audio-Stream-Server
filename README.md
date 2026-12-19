@@ -4,7 +4,7 @@
 
 # FFmpeg Lossless Audio Streamer
 
-**Synchronized, lossless audio across every device on your local network.**<br>
+**Synchronized, lossless audio across every device.**<br>
 A lightweight Node.js and FFmpeg server that plays one source on browsers, phones, legacy media players and Google Cast speakers at once.
 
 [![Download](https://img.shields.io/badge/download-Releases-555555?logo=github&logoColor=white)](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases)
