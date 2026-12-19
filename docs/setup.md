@@ -1,4 +1,6 @@
-# 4 · Run it yourself
+# Setup
+
+[← Back to the README](../README.md)
 
 ## Requirements
 
@@ -25,7 +27,7 @@ On Windows you can also double-click `START_SERVER.bat`; on Linux and macOS ther
 
 ### Prebuilt executable
 
-[Releases](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases) has one file per system and CPU, named `the-platapus-audio-streamer-` plus the ending below. The ARM files (`win-arm64`, `macos-arm64`, `linux-arm64`, `linux-armv7`) are experimental builds: they pass the automated tests but haven't been used on real hardware yet (see [Platforms and CPUs](05-platforms.md)).
+[Releases](https://github.com/the-platapus/Lossless-Audio-Stream-Server/releases) has one file per system and CPU, named `the-platapus-audio-streamer-` plus the ending below. The ARM files (`win-arm64`, `macos-arm64`, `linux-arm64`, `linux-armv7`) are experimental builds: they pass the automated tests but haven't been used on real hardware yet (see [Platforms and CPUs](platforms.md)).
 
 | File ends in | For |
 |---|---|
@@ -35,7 +37,7 @@ On Windows you can also double-click `START_SERVER.bat`; on Linux and macOS ther
 | `linux-arm64` | Raspberry Pi 3, 4 and 5 on a 64-bit OS, other 64-bit ARM Linux |
 | `linux-armv7` | Raspberry Pi 2, 3 and 4 on a 32-bit OS, other 32-bit ARM Linux |
 
-Put FFmpeg on your `PATH` and run it. It keeps `config.json` next to itself. On Linux and macOS, make it runnable first with `chmod +x <file>`. On macOS, if it's blocked as unverified, run `xattr -d com.apple.quarantine <file>`. The Linux files are static, so they run on any distribution, Alpine included. Other CPUs run from source (see [Platforms and CPUs](05-platforms.md)).
+Put FFmpeg on your `PATH` and run it. It keeps `config.json` next to itself. On Linux and macOS, make it runnable first with `chmod +x <file>`. On macOS, if it's blocked as unverified, run `xattr -d com.apple.quarantine <file>`. The Linux files are static, so they run on any distribution, Alpine included. Other CPUs run from source (see [Platforms and CPUs](platforms.md)).
 
 The executables on the Releases page date from September 2025 (x64 only, the older names `-win.exe`, `-linux` and `-macos`). The ones above come with the next release, so run from source for the latest code until then.
 
@@ -119,6 +121,3 @@ The server reads `config.json` for every new listener, so edits apply on the nex
 | `/reset-config` | POST | Rewrites `config.json` with the defaults for this system's capture driver |
 
 </details>
-
----
-Next: [5 · Platforms and CPUs](05-platforms.md)

@@ -1,4 +1,6 @@
-# 7 · Development
+# Development
+
+[← Back to the README](../README.md)
 
 ## Tests
 
@@ -60,6 +62,3 @@ Pushing a tag like `v1.0.0` runs [`.github/workflows/release.yml`](../.github/wo
 | `.github/workflows/test.yml` | Runs the tests on every CPU on each push |
 | `.github/workflows/release.yml` | Builds, checks and publishes the executables when a `v*` tag is pushed |
 | `preferred-device.txt` | Left over from an earlier version; the server doesn't read it |
-
----
-Next: [Contributing](../CONTRIBUTING.md)

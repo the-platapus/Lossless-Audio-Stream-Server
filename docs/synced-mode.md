@@ -1,4 +1,6 @@
-# 1 · Synced Mode
+# Synced Mode
+
+[← Back to the README](../README.md)
 
 Open **Synced Mode** from the player page (`/sync.html`) and tap **Start**. Every device on that page plays the same moment at the same time, in lossless 16-bit PCM. It's built for old hardware first: the page is plain ES5, written for Safari on an iPod touch 4G.
 
@@ -73,6 +75,3 @@ Add these to the `/sync.html` address to test the sync from one machine:
 In the browser console, `syncDebug()` returns the current error, speed correction, clock offset and restart count.
 
 </details>
-
----
-Next: [2 · AirPlay input](02-airplay.md)

@@ -4,21 +4,21 @@ Welcome. Code, testing, bug reports and questions are all useful here. One thing
 
 ## If you write code
 
-1. Set up with [4 · Run it yourself](docs/04-setup.md).
+1. Set up with the [Setup](docs/setup.md) guide.
 2. Before a pull request, run:
    ```bash
    npm test                      # everything twice: as usual, and with the big-endian code forced on
    node scripts/smoke.js node server.js   # the server starts and serves its pages (port 6199)
    ```
 3. Keep everything in `public/` ES5: no `let`, `const`, arrow functions, template strings, `fetch` or promises, so old browsers still load the pages.
-4. Keep the server free of compiled modules, so it still runs on every CPU in [5 · Platforms and CPUs](docs/05-platforms.md).
+4. Keep the server free of compiled modules, so it still runs on every CPU in [Platforms and CPUs](docs/platforms.md).
 5. In the pull request, say what you changed and what you tried it on, real devices especially.
 
-Tests, builds and the code layout are in [7 · Development](docs/07-development.md).
+Tests, builds and the code layout are in [Development](docs/development.md).
 
 ## If you test on real hardware
 
-This is the most useful help right now. Much of it has only run in tests or on one setup: a real iPod touch, Windows, a Mac or another iPhone as the AirPlay sender, a single Google speaker, a Raspberry Pi or other ARM board. [6 · Known issues](docs/06-known-issues.md) lists what's untested.
+This is the most useful help right now. Much of it has only run in tests or on one setup: a real iPod touch, Windows, a Mac or another iPhone as the AirPlay sender, a single Google speaker, a Raspberry Pi or other ARM board. [Known issues](docs/known-issues.md) lists what's untested.
 
 When you report what you found, open an issue with:
 
