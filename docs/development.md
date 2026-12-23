@@ -15,6 +15,7 @@ No extra installs needed; tests that need FFmpeg skip themselves without it. The
 - The Cast speaker stream keeps the samples intact, resampled or not.
 - The Synced Mode page reads the server's packets right.
 - The capture driver and device names are right on each system.
+- Every form on the Settings page posts to an address the server has, with the fields it reads.
 
 `npm test` runs everything twice: once as usual, and once with the big-endian code forced on, so that code is checked even on a little-endian PC. [`.github/workflows/test.yml`](../.github/workflows/test.yml) runs the tests on every push:
 

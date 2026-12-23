@@ -16,6 +16,7 @@ require('./client.test');
 require('./alac.test');
 require('./cast.test');
 require('./capture.test');
+require('./settings.test');
 require('./airplay.test');
 
 lib.run().then(failed => {

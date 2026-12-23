@@ -109,7 +109,11 @@ app.post("/set-device", (req, res) => {
 
 app.post("/set-ffmpeg", (req, res) => {
     const config = loadConfig();
-    const newArgs = req.body.args.trim().split(/\s+/);
+    const newArgs = String(req.body.args || '').trim().split(/\s+/).filter(Boolean);
+    if (!newArgs.length) {
+        log('❗ FFmpeg args not saved: the box was empty.');
+        return res.redirect("/settings.html");
+    }
     config.ffmpeg = [...capture.inputArgs(CAPTURE_DRIVER, config.selectedDevice), ...newArgs];
     saveConfig(config);
     log(`⚙️ FFmpeg args updated: ${config.ffmpeg.join(' ')}`);
